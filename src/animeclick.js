@@ -84,6 +84,13 @@ export async function groups(ctx) {
   return json({ url, fetched_at, stale: !!stale, groups: [...g.values()] });
 }
 
+// Variant, limited, edizioni speciali di un singolo volume: tutte quelle che AnimeClick elenca per la serie
+export const VARIANT_RE = /variant|limited|special|deluxe|celebration|anniversar|collector|gold|foil|box|cover edition/i;
+export async function variants(ctx) {
+  const { rows } = await loadRows(ctx, ctx.params.opera, ctx.url.searchParams.get('refresh') === '1');
+  return json({ variants: rows.filter((r) => r.n != null && !r.reprint && VARIANT_RE.test(r.prefix)).map(({ id, prefix, n, img }) => ({ id, prefix, n, hasCover: !!img })) });
+}
+
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 // Copertina di un volume presa da AnimeClick, secondo il collegamento edizione ↔ elenco AnimeClick (campo "ac")
@@ -92,11 +99,14 @@ export async function cover(ctx) {
   const row = await ctx.db.prepare('SELECT opera, data FROM edizioni WHERE id = ?').bind(c.ed).first();
   if (!row) throw notFound('Edizione non trovata');
   const ed = JSON.parse(row.data);
-  if (!ed.ac) throw bad("Collega prima l'edizione a quella di AnimeClick");
+  const item = ['speciale', 'mondo', 'variant'].includes(ed.tipo) ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
+  if (!ed.ac && !item?.acId) throw bad("Collega prima l'edizione a quella di AnimeClick");
   const { rows } = await loadRows(ctx, row.opera);
-  const item = (ed.tipo === 'speciale' || ed.tipo === 'mondo') ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
   let cands;
-  if (item) {
+  if (item?.acId) {
+    // variant: ogni elemento ricorda il suo volume su AnimeClick
+    cands = rows.filter((r) => r.id === String(item.acId));
+  } else if (item) {
     // volumi speciali: per titolo, preferendo i volumi unici
     const want = norm(item.t);
     cands = want ? rows.filter((r) => norm(r.t).includes(want)).sort((a, b) => (a.n == null ? 0 : 1) - (b.n == null ? 0 : 1)) : [];

@@ -19,6 +19,8 @@ const AC_PAGE = `<html><body><table>
 <tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/One Piece Gazzetta dello Sport-edizione-3068174.jpg"></td><td><a href="/edizione/3068174/x">One Piece (Gazzetta dello Sport) 2</a></td></tr>
 <tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/Strong World-edizione-1.jpg"></td><td><a href="/edizione/777/x">One Piece Strong World</a></td></tr>
 <tr><td></td><td><a href="/edizione/9116/one-piece">One Piece 3</a></td></tr>
+<tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/One Piece Variant-edizione-5111.jpg"></td><td><a href="/edizione/5111/x">One Piece Variant 111</a></td></tr>
+<tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/One Piece Limited Edition-edizione-5114.jpg"></td><td><a href="/edizione/5114/x">One Piece Limited Edition 114</a></td></tr>
 </table></body></html>`;
 
 export async function mockFetch(input, init = {}) {

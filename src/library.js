@@ -41,7 +41,7 @@ export function cleanDoc(col, body) {
   if (col === 'edizioni') {
     checkId(d.opera, 'Serie');
     if (typeof d.nome !== 'string' || !d.nome.trim()) throw bad("Serve il nome dell'edizione");
-    if (!['regolare', 'edicola', 'speciale', 'mondo'].includes(d.tipo)) throw bad('Tipo di edizione non valido');
+    if (!['regolare', 'edicola', 'speciale', 'mondo', 'variant'].includes(d.tipo)) throw bad('Tipo di edizione non valido');
   }
   if (col === 'copie') {
     checkId(d.ed, 'Edizione');

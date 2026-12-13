@@ -191,3 +191,9 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 .rc{display:flex;flex-direction:column;gap:4px;text-align:left;font-size:12px}
 .rc img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--card2);box-shadow:var(--cvsh)}
 .found{display:flex;gap:14px;align-items:flex-start}.found img{width:84px;border-radius:6px;box-shadow:var(--cvsh)}
+
+/* trascina per aggiornare */
+#ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 8px);z-index:25;width:40px;height:40px;border-radius:50%;background:var(--card);box-shadow:var(--sh);display:flex;align-items:center;justify-content:center;color:var(--acc);opacity:0;transform:translate(-50%,-50px);pointer-events:none;transition:opacity .15s}
+#ptr.spin{opacity:1!important;transform:translate(-50%,16px)!important;animation:spin .8s linear infinite}
+@keyframes spin{from{transform:translate(-50%,16px) rotate(0)}to{transform:translate(-50%,16px) rotate(360deg)}}
+.lr .ck{cursor:pointer}

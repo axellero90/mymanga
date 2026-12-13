@@ -177,6 +177,18 @@ await step('AnimeClick: legge le edizioni, aggiorna i totali e prende le coperti
   assert.equal((await me('GET', '/api/ac/sakamoto-days')).status, 400, 'pagina che non risponde');
 });
 
+await step('variant: elenco da AnimeClick e copertina di ogni variant', async () => {
+  const v = ok(await me('GET', '/api/ac/one-piece/variants')).variants;
+  assert.deepEqual(v.map((x) => [x.prefix, x.n]), [['One Piece Variant', 111], ['One Piece Limited Edition', 114]]);
+  const d = await all();
+  ok(await me('PUT', '/api/doc/edizioni/op-var', { opera: 'one-piece', nome: 'Variant', tipo: 'variant', items: [{ n: 1, t: 'Variant', vol: 111, acId: '5111' }, { n: 2, t: 'Limited Edition', vol: 114, acId: '5114' }] }));
+  const r = ok(await me('POST', '/api/cover/op-var_2/ac', {}));
+  assert.ok(r.cover);
+  assert.ok(calls().some((u) => u.includes('5114')));
+  ok(await me('PUT', '/api/doc/copie/op-var_2_regolare', { ed: 'op-var', opera: 'one-piece', n: 2, v: 'Regolare', own: true }));
+  assert.ok(d.edizioni.length >= 12);
+});
+
 await step('backup: scarica, ripristina (anche il formato della prima versione) e torna uguale', async () => {
   const before = await all();
   const bk = await me('GET', '/api/backup');

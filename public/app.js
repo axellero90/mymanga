@@ -3,6 +3,19 @@
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.4', date: '2026-12-13', title: 'Variant e trascina per aggiornare',
+    groups: [
+      ['Variant', [
+        'Nuovo tipo di edizione «Variant e limited»: contiene i volumi che hanno delle variant; toccando un volume vedi tutte le sue variant con la copertina.',
+        '«Aggiorna da AnimeClick» trova da solo tutte le variant, limited e special uscite per la serie e scarica le copertine.',
+        'Ogni variant si segna come tua (o nella wishlist) con un tocco, con prezzo, data e foto come i volumi normali.',
+      ]],
+      ['App', [
+        'Trascina la pagina verso il basso per ricaricare i dati.',
+      ]],
+    ],
+  },
+  {
     version: '1.3', date: '2026-12-13', title: 'Grafica nuova',
     groups: [
       ['Aspetto', [
@@ -60,8 +73,8 @@ const S = { opere: {}, ed: {}, copie: {}, cover: {} };
 const UI = { find: false, tab: 'libreria', op: null, ed: null, q: '', lay: ls.get('lay') || 'grid', rap: false, sh: null, del: false, imp: null };
 let IX = {}, camStop = null, loaded = false;
 const APP_VERSION = CHANGELOG[0].version;
-const TIPI = { regolare: 'Edizioni', edicola: 'Edicola', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' };
-const TORD = ['regolare', 'edicola', 'speciale', 'mondo'];
+const TIPI = { regolare: 'Edizioni', edicola: 'Edicola', variant: 'Variant e limited', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' };
+const TORD = ['regolare', 'edicola', 'variant', 'speciale', 'mondo'];
 const slug = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 const uid = (p) => slug(p).slice(0, 24) + '-' + Math.random().toString(36).slice(2, 7);
 const cid = (e, n, v) => e + '_' + n + '_' + slug(v);
@@ -85,7 +98,9 @@ async function api(method, url, body) {
 // ======================= dati =======================
 const opsSorted = () => Object.values(S.opere).sort((a, b) => (a.ordine ?? 99) - (b.ordine ?? 99) || String(a.nome).localeCompare(String(b.nome)));
 const eds = (op) => Object.values(S.ed).filter((e) => e.opera === op).sort((a, b) => TORD.indexOf(a.tipo) - TORD.indexOf(b.tipo) || (a.ordine ?? 99) - (b.ordine ?? 99) || String(a.nome).localeCompare(String(b.nome)));
-const isItems = (e) => e.tipo === 'speciale' || e.tipo === 'mondo';
+const isItems = (e) => e.tipo === 'speciale' || e.tipo === 'mondo' || e.tipo === 'variant';
+const isVar = (e) => e.tipo === 'variant';
+const canVar = (e) => isVar(e) || (e.tipo === 'speciale' && /variant|limited/i.test(e.nome || ''));
 const nums = (e) => (isItems(e) ? (Array.isArray(e.items) ? e.items : []).map((i) => +i.n) : Array.from({ length: Math.max(0, Math.min(2000, +e.usciti || 0)) }, (_, i) => i + 1));
 const itemOf = (e, n) => (isItems(e) ? (e.items || []).find((i) => +i.n === n) : null);
 function index() { IX = {}; for (const c of Object.values(S.copie)) (IX[c.ed + '_' + c.n] ??= []).push(c); }
@@ -94,7 +109,7 @@ const has = (e, n) => at(e, n).some((c) => c.own);
 const wants = (e, n) => !has(e, n) && at(e, n).some((c) => c.wish);
 const prog = (e) => { const ns = nums(e); return { tot: ns.length, own: ns.filter((n) => has(e, n)).length }; };
 const pct = (p) => (p.tot ? Math.round((p.own / p.tot) * 100) : 0);
-const label = (e, n) => { const it = itemOf(e, n); return it ? String(it.t || 'Senza titolo') : 'Vol. ' + n; };
+const label = (e, n) => { const it = itemOf(e, n); return it ? (it.vol ? `Vol. ${it.vol} · ${it.t || 'Variant'}` : String(it.t || 'Senza titolo')) : 'Vol. ' + n; };
 const coverOf = (e, n) => { const c = S.cover[e.id + '_' + n]; return c ? `/api/cover/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.updated_at)}` : ''; };
 const isbnOf = (e, n) => itemOf(e, n)?.isbn || at(e, n).map((c) => c.isbn).find(Boolean) || '';
 
@@ -150,7 +165,7 @@ const ICON = {
 // copertina: immagine se c'è, altrimenti un segnaposto sobrio con serie e numero
 function coverHtml(e, n, badge = '') {
   const u = coverOf(e, n), it = itemOf(e, n), o = S.opere[e.opera] || {};
-  return `<span class="cover">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span class="ph"><small>${esc(o.nome || '')}</small><b class="${it ? 't' : ''}">${esc(it ? it.t : n)}</b></span>`}${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</span>`;
+  return `<span class="cover">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span class="ph"><small>${esc(it?.vol ? it.t || 'Variant' : o.nome || '')}</small><b class="${it && !it.vol ? 't' : ''}">${esc(it ? it.vol ?? it.t : n)}</b></span>`}${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</span>`;
 }
 const blankCover = (title) => `<span class="cover"><span class="ph"><small>${esc(title)}</small><b></b></span></span>`;
 // il volume più rappresentativo di un'edizione: l'ultimo che hai con copertina, poi qualsiasi copertina
@@ -173,7 +188,7 @@ function seriesCovers(o, k = 3) {
   }
   return out;
 }
-const progOp = (o) => { let own = 0, tot = 0; for (const e of eds(o.id)) { if (e.tipo === 'mondo') continue; const p = prog(e); own += p.own; tot += p.tot; } return { own, tot }; };
+const progOp = (o) => { let own = 0, tot = 0; for (const e of eds(o.id)) { if (e.tipo === 'mondo' || isVar(e)) continue; const p = prog(e); own += p.own; tot += p.tot; } return { own, tot }; };
 const progHtml = (p) => `<span class="prog"><span class="bar"><i style="width:${pct(p)}%"></i></span>${p.own}/${p.tot}</span>`;
 
 function render() {
@@ -220,13 +235,15 @@ function edRow(e) {
 
 function vEd() {
   const e = S.ed[UI.ed], o = S.opere[e.opera] || { nome: 'Serie' }, p = prog(e), it = isItems(e);
-  const unit = e.tipo === 'mondo' ? 'lingue' : it ? 'volumi' : 'usciti';
+  const unit = e.tipo === 'mondo' ? 'lingue' : isVar(e) ? 'variant' : it ? 'volumi' : 'usciti';
   const ns = nums(e);
   let h = `<div class="wrap"><button class="back" data-a="back">${ICON.back}${esc(o.nome)}</button>
   <div class="ehead"><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><div class="big"><b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</div>${progHtml(p)}${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div>
-  <div class="tools"><span class="seg"><button data-a="lay" data-v="grid" aria-pressed="${UI.lay !== 'list'}" aria-label="Griglia">${ICON.grid}</button><button data-a="lay" data-v="list" aria-pressed="${UI.lay === 'list'}" aria-label="Lista">${ICON.list}</button></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button>${ns.length ? '<button class="btn" data-a="autocv">Copertine</button>' : ''}${it ? `<button class="btn" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : 'Volume'}</button>` : '<button class="btn" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button></div>
+  <div class="tools">${canVar(e) ? '<button class="btn pri" data-a="varsync">Aggiorna da AnimeClick</button>' : ''}<span class="seg"><button data-a="lay" data-v="grid" aria-pressed="${UI.lay !== 'list'}" aria-label="Griglia">${ICON.grid}</button><button data-a="lay" data-v="list" aria-pressed="${UI.lay === 'list'}" aria-label="Lista">${ICON.list}</button></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button>${ns.length ? '<button class="btn" data-a="autocv">Copertine</button>' : ''}${it ? `<button class="btn" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Variant' : 'Volume'}</button>` : '<button class="btn" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button></div>
   ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
-  if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
+  if (canVar(e) && !ns.length) h += `<p class="empty">Ancora nessuna variant: premi «Aggiorna da AnimeClick» e l'app cerca tutte quelle uscite per ${esc(o.nome)}.</p>`;
+  else if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
+  else if (isVar(e)) h += `<div class="grid">${varGroups(e).map(([vol, list]) => varTile(e, vol, list)).join('')}</div>`;
   else h += UI.lay === 'list' ? `<div class="list">${ns.map((n) => row(e, n)).join('')}</div>` : `<div class="grid">${ns.map((n) => tile(e, n)).join('')}</div>`;
   return h + '</div>';
 }
@@ -241,12 +258,68 @@ function row(e, n) {
   return `<button class="lr${own ? ' on' : ' off'}" data-a="vol" data-id="${esc(e.id)}" data-n="${n}">${coverHtml(e, n)}<span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v).join(', ')) + (cs.some((x) => x.letto) ? ' · letto' : ' · da leggere') : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${spent ? eur(spent) : ''}</span><span class="ck">${own ? ICON.check : ''}</span></button>`;
 }
 
+// Variant: volumi raggruppati per numero; toccando un volume si vedono tutte le sue variant
+function varGroups(e) {
+  const g = new Map();
+  for (const i of e.items || []) { const v = Number(i.vol) || 0; if (!g.has(v)) g.set(v, []); g.get(v).push(i); }
+  return [...g.entries()].sort((a, b) => a[0] - b[0]);
+}
+function varTile(e, vol, list) {
+  const owned = list.filter((i) => has(e, +i.n)).length, w = !owned && list.some((i) => wants(e, +i.n));
+  const first = list.find((i) => has(e, +i.n) && coverOf(e, +i.n)) || list.find((i) => coverOf(e, +i.n)) || list[0];
+  return `<button class="cv${owned ? '' : ' off'}" data-a="varvol" data-id="${esc(e.id)}" data-n="${+first.n}" data-vol="${vol}" aria-label="Volume ${vol}, ${list.length} variant">${coverHtml(e, +first.n, list.length > 1 ? list.length + ' VAR' : '')}<span class="num">${vol ? 'Vol. ' + vol : 'Altro'}${owned ? ` · ${owned}/${list.length}` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
+}
+function drawVarVol(vol) {
+  const e = S.ed[UI.ed];
+  if (!e) return;
+  index();
+  UI.sh = { k: 'varvol', vol };
+  const list = (e.items || []).filter((i) => (Number(i.vol) || 0) === vol);
+  openSheet(`Volume ${vol} · ${list.length} variant`, `<div class="list">${list.map((i) => { const n = +i.n, own = has(e, n), w = wants(e, n); return `<div class="lr ${own ? 'on' : 'off'}"><button data-a="varopen" data-n="${n}" style="display:flex;gap:12px;align-items:center;flex:1;text-align:left">${coverHtml(e, n)}<span class="lt"><b>${esc(i.t || 'Variant')}</b><span class="mut">${own ? 'Ce l\'hai' : w ? 'Nella wishlist' : 'Non ce l\'hai'}</span></span></button><button class="ck" data-a="vartog" data-n="${n}" aria-label="Ce l'ho">${own ? ICON.check : ''}</button></div>`; }).join('')}</div><p class="small" style="margin-top:12px">Tocca una variant per prezzo, data, foto e wishlist; tocca il cerchio per segnarla come tua. Tieni premuto sulla griglia per vedere la copertina grande.</p>`);
+}
+async function varSync() {
+  const e = S.ed[UI.ed], o = S.opere[e.opera] || {};
+  if (!o.animeclick) { autoCovers(); return; }
+  const job = { k: 'varsync' };
+  UI.sh = job;
+  openSheet('Variant da AnimeClick', '<p class="small">Cerco tutte le variant della serie su AnimeClick…</p>');
+  let list;
+  try { list = (await api('GET', `/api/ac/${encodeURIComponent(e.opera)}/variants?refresh=1`)).variants; }
+  catch (err) { if (UI.sh === job) $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p>`; return; }
+  const serie = nrm(o.nome);
+  const items = [...(e.items || [])];
+  let next = Math.max(0, ...items.map((i) => +i.n)) + 1, added = 0;
+  for (const v of list) {
+    if (items.some((i) => String(i.acId) === String(v.id))) continue;
+    let t = v.prefix;
+    if (nrm(t).startsWith(serie)) t = t.slice(String(o.nome).length).replace(/^[\s\-–:]+/, '') || 'Variant';
+    items.push({ n: next++, t, vol: v.n, acId: String(v.id), ed: '', isbn: '' });
+    added++;
+  }
+  items.sort((a, b) => (Number(a.vol) || 0) - (Number(b.vol) || 0) || a.n - b.n);
+  await put('edizioni', e.id, { ...e, tipo: 'variant', items });
+  const ed = S.ed[e.id];
+  const todo = items.filter((i) => i.acId && !S.cover[e.id + '_' + i.n]);
+  if (UI.sh !== job) return;
+  $('#shB').innerHTML = `<p>${added ? `Trovate <b>${added}</b> variant nuove` : 'Nessuna variant nuova'} (${items.length} in tutto). Scarico le copertine…</p><p><b id="apr">0 su ${todo.length}</b></p><button class="btn" data-a="astop">Ferma</button>`;
+  job.stop = false; let done = 0;
+  for (const i of todo) {
+    if (UI.sh !== job || job.stop) break;
+    const id = ed.id + '_' + i.n;
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {}); if (r.cover) { S.cover[id] = r.cover; render(); } } catch {}
+    done++;
+    if (UI.sh === job) $('#apr').textContent = `${done} su ${todo.length}`;
+  }
+  if (UI.sh === job) $('#shB').innerHTML = `<p>Fatto: ${items.length} variant in ${varGroups(S.ed[e.id]).length} volumi.</p><p class="small">Fonte: AnimeClick.it. Premi di nuovo «Aggiorna da AnimeClick» quando esce una variant nuova.</p><button class="btn pri" data-a="close">Chiudi</button>`;
+}
+
 function ranges(a) { const r = []; for (let i = 0; i < a.length; i++) { const s = a[i]; let e = s; while (a[i + 1] === e + 1) e = a[++i]; r.push(s === e ? '' + s : s + '–' + e); } return r.join(', '); }
 function vMiss() {
   let body = '';
   for (const o of opsSorted()) {
     let blk = '';
     for (const e of eds(o.id)) {
+      if (isVar(e)) continue; // le variant non sono "mancanti": si cercano dalla wishlist
       const ns = nums(e).filter((n) => !has(e, n));
       if (!ns.length) continue;
       const lab = isItems(e) ? ns.map((n) => label(e, n)).join(', ') : ranges(ns);
@@ -373,6 +446,7 @@ function drawVol() {
     ${c.own ? `<div class="fl"><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
   }
   h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
+  if (UI.sh.backVol != null) h = `<p><button class="btn" data-a="backvar">‹ Tutte le variant del volume ${esc(UI.sh.backVol)}</button></p>` + h;
   if (it) h += `<button class="btn danger" data-a="delitem">${UI.del ? 'Tocca di nuovo per eliminare' : "Elimina dall'elenco"}</button>`;
   openSheet(e.nome + ' · ' + label(e, n), h);
 }
@@ -591,7 +665,7 @@ async function saveAdd(d) {
 }
 
 // ---------- moduli ----------
-const TIPOOPT = Object.entries({ regolare: 'Edizione regolare', edicola: 'Edicola', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' });
+const TIPOOPT = Object.entries({ regolare: 'Edizione regolare', edicola: 'Edicola', variant: 'Variant e limited (da AnimeClick)', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' });
 function formEd(e) {
   const x = e || { tipo: 'regolare', colore: '#1d4ed8', lingua: 'Italiano' };
   UI.sh = { k: 'ed', id: e ? e.id : null };
@@ -615,7 +689,7 @@ function formOp(o) {
 }
 function formItem(e) {
   UI.sh = { k: 'item' };
-  openSheet(e.tipo === 'mondo' ? 'Aggiungi lingua' : 'Aggiungi volume', `<form class="fm" id="fIt"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input name="t" required placeholder="${e.tipo === 'mondo' ? 'Es. Tedesco' : 'Es. Color Walk 1'}"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div><label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button></form>`);
+  openSheet(e.tipo === 'mondo' ? 'Aggiungi lingua' : isVar(e) ? 'Aggiungi variant' : 'Aggiungi volume', `<form class="fm" id="fIt">${isVar(e) ? '<label>Volume numero<input name="vol" type="number" inputmode="numeric" min="0" required></label>' : ''}<label>${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Nome della variant' : 'Titolo'}<input name="t" required placeholder="${e.tipo === 'mondo' ? 'Es. Tedesco' : isVar(e) ? 'Es. Variant Edition' : 'Es. Color Walk 1'}"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div><label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button></form>`);
 }
 function formPw() {
   UI.sh = { k: 'pw' };
@@ -738,6 +812,11 @@ document.addEventListener('click', async (ev) => {
     }
     case 'pw': formPw(); break;
     case 'news': showNews(); break;
+    case 'varsync': varSync(); break;
+    case 'varvol': drawVarVol(+b.dataset.vol); break;
+    case 'varopen': UI.sh = { k: 'vol', n: +b.dataset.n, backVol: UI.sh?.vol }; UI.del = false; drawVol(); break;
+    case 'vartog': { const n = +b.dataset.n, c = S.copie[cid(e.id, n, 'Regolare')]; await setCopy(e, n, 'Regolare', { own: !(c && c.own) }); drawVarVol(UI.sh.vol); break; }
+    case 'backvar': drawVarVol(UI.sh.backVol); break;
     case 'account': showAccount(); break;
     case 'logout': try { await api('POST', '/api/logout'); } catch {} location.hash = ''; showAuth(false); break;
   }
@@ -815,11 +894,37 @@ document.addEventListener('submit', async (ev) => {
   }
   if (f.id === 'fIt') {
     const e = S.ed[UI.ed], n = Math.max(0, ...nums(e)) + 1;
-    put('edizioni', e.id, { ...e, items: [...(e.items || []), { n, t: d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, '') }] });
+    put('edizioni', e.id, { ...e, items: [...(e.items || []), { n, t: d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, ''), ...(isVar(e) ? { vol: Math.max(0, Math.round(+d.vol || 0)) } : {}) }] });
     if (d.own) setCopy(S.ed[e.id], n, 'Regolare', { own: true });
     closeSheet();
   }
 });
+
+// Trascina in giù dall'inizio della pagina per ricaricare
+{
+  const ptr = document.createElement('div');
+  ptr.id = 'ptr';
+  ptr.innerHTML = '<svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M20 4v4h-4"/></svg>';
+  document.body.append(ptr);
+  let y0 = null, dy = 0, busy = false;
+  addEventListener('touchstart', (ev) => { y0 = scrollY <= 0 && $('#sheet').hidden && $('#peek').hidden && loaded && !busy ? ev.touches[0].clientY : null; dy = 0; }, { passive: true });
+  addEventListener('touchmove', (ev) => {
+    if (y0 == null) return;
+    dy = Math.max(0, ev.touches[0].clientY - y0);
+    if (scrollY > 0) { y0 = null; dy = 0; }
+    const k = Math.min(1, dy / 90);
+    ptr.style.transform = `translate(-50%, ${Math.min(dy, 110) * 0.6 - 50}px) rotate(${k * 270}deg)`;
+    ptr.style.opacity = k;
+  }, { passive: true });
+  addEventListener('touchend', async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (dy < 90) { ptr.style.opacity = 0; ptr.style.transform = ''; return; }
+    busy = true; ptr.classList.add('spin');
+    try { await load(); render(); note('Aggiornato'); } catch (e) { note(e.message); }
+    busy = false; ptr.classList.remove('spin'); ptr.style.opacity = 0; ptr.style.transform = '';
+  });
+}
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

@@ -239,7 +239,7 @@ export async function autoCover(ctx) {
   const row = await ctx.db.prepare('SELECT e.data AS ed, o.data AS op FROM edizioni e LEFT JOIN opere o ON o.id = e.opera WHERE e.id = ?').bind(c.ed).first();
   if (!row) throw notFound('Edizione non trovata');
   const ed = JSON.parse(row.ed), op = JSON.parse(row.op || '{}');
-  const item = (ed.tipo === 'speciale' || ed.tipo === 'mondo') ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
+  const item = ['speciale', 'mondo', 'variant'].includes(ed.tipo) ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
   const want = { serie: op.nome || '', n: c.n, titolo: item ? item.t : '', edNome: ed.nome || '', editore: (item && item.ed) || ed.editore || '' };
   if (!want.serie) throw bad('La serie non ha un titolo');
   const tries = [];
