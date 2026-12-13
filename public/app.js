@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.2', date: '2026-12-13', title: 'Copertine dei romanzi',
+    groups: [
+      ['Correzioni', [
+        'Inseriti i codici italiani di tutti i romanzi di One Piece: premi «Copertine» in Romanzi.',
+        'Gunjack e Rogue Town: editore corretto (Kappa Edizioni).',
+      ]],
+    ],
+  },
+  {
     version: '1.7.1', date: '2026-12-13', title: 'Copertine degli spin-off',
     groups: [
       ['Correzioni', [
