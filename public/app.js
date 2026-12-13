@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.8.1', date: '2026-12-14', title: 'Variant a copertina grande',
+    groups: [['Variant e gruppi', [
+      'Quando tocchi un volume con più variant (o un gruppo di volumi) le copertine si vedono grandi e a colori, due per riga, anche quelle che non hai.',
+      'Sotto ogni copertina il pulsante «Segna come mio»; tieni premuta la copertina per vederla a tutto schermo, toccala per prezzo, data e wishlist.',
+    ]]],
+  },
+  {
     version: '1.8', date: '2026-12-14', title: 'Serie caricate da AnimeClick',
     groups: [
       ['Nuova serie', [
@@ -500,7 +507,10 @@ function drawItemList(title, list, back, what = 'volume') {
   if (!e) return;
   index();
   UI.sh = { k: 'list', back };
-  openSheet(title, `<div class="list">${list.map((i) => { const n = +i.n, own = has(e, n), w = wants(e, n); return `<div class="lr ${own ? 'on' : 'off'}"><button data-a="varopen" data-n="${n}" style="display:flex;gap:12px;align-items:center;flex:1;text-align:left">${coverHtml(e, n)}<span class="lt"><b>${esc(i.t || 'Variant')}</b><span class="mut">${own ? 'Ce l\'hai' : w ? 'Nella wishlist' : 'Non ce l\'hai'}</span></span></button><button class="ck" data-a="vartog" data-n="${n}" aria-label="Ce l'ho">${own ? ICON.check : ''}</button></div>`; }).join('')}</div><p class="small" style="margin-top:12px">Tocca un ${what} per prezzo, data, foto e wishlist; tocca il cerchio per segnarlo come tuo.</p>`);
+  openSheet(title, `<div class="vgal">${list.map((i) => {
+    const n = +i.n, own = has(e, n), w = wants(e, n), t = i.t || 'Variant';
+    return `<div class="vgi${own ? ' on' : ''}"><button class="cv" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n)}</button><b>${esc(t)}</b><button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
+  }).join('')}</div><p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
 }
 function drawVarVol(vol) {
   const e = S.ed[UI.ed];
