@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.6.4', date: '2026-12-13', title: 'One Piece Wanted!',
+    groups: [
+      ['One Piece', [
+        'Aggiunto «One Piece Wanted!» (le storie brevi di Oda prima di One Piece) nei Volumi speciali, come non posseduto.',
+      ]],
+    ],
+  },
+  {
     version: '1.6.3', date: '2026-12-13', title: 'Fumetti dei film',
     groups: [
       ['One Piece', [
