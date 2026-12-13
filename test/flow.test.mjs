@@ -177,6 +177,49 @@ await step('AnimeClick: legge le edizioni, aggiorna i totali e prende le coperti
   assert.equal((await me('GET', '/api/ac/sakamoto-days')).status, 400, 'pagina che non risponde');
 });
 
+await step('nuova serie: la trova su AnimeClick e crea edizioni, variant e speciali', async () => {
+  ok(await me('PUT', '/api/doc/opere/frieren-ab12c', { nome: 'Frieren', autore: '', note: '', animeclick: '' }));
+  // un'edizione fatta a mano prima: deve diventare quella principale, non un doppione
+  ok(await me('PUT', '/api/doc/edizioni/frieren-mia', { opera: 'frieren-ab12c', nome: 'J-POP', tipo: 'regolare', usciti: 2, items: [] }));
+  const r = ok(await me('POST', '/api/ac/frieren-ab12c/import', {}));
+  assert.equal(r.title, 'Frieren - Oltre la fine del viaggio');
+  assert.deepEqual(r.related, ['Frieren - Oltre la fine del viaggio - Anthology', 'Frieren - Oltre la fine del viaggio: preludio']);
+  let d = await all();
+  const op = d.opere.find((o) => o.id === 'frieren-ab12c');
+  assert.equal(op.animeclick, 'https://www.animeclick.it/manga/32313/sousou-no-frieren');
+  assert.equal(op.autore, 'Kanehito Yamada, Tsukasa Abe');
+  assert.equal(op.jp, 15);
+  assert.equal(op.jpStato, 'In corso');
+  const es = d.edizioni.filter((e) => e.opera === 'frieren-ab12c');
+  const mia = es.find((e) => e.id === 'frieren-mia');
+  assert.equal(mia.ac, 'Frieren - Oltre la fine del viaggio');
+  assert.equal(mia.usciti, 14, 'totale dal numero più alto, ristampe escluse');
+  assert.equal(mia.editore, 'J-POP');
+  assert.equal(mia.stato, 'In corso');
+  assert.equal(es.filter((e) => e.tipo === 'regolare').length, 1, 'nessun doppione della regolare');
+  const v = es.find((e) => e.tipo === 'variant');
+  assert.deepEqual(v.items.map((i) => [i.vol, i.t]), [[1, 'Variant'], [1, 'Edizione deluxe'], [3, 'Variant Popstore']]);
+  const sp = es.find((e) => e.tipo === 'speciale');
+  assert.deepEqual(sp.items.map((i) => i.t), ['Art Works', 'Official Fanbook', 'Anthology', 'Preludio']);
+  // copertine: regolare per numero, speciale di un'opera collegata dalla pagina del volume
+  assert.ok(ok(await me('POST', '/api/cover/frieren-mia_13/ac', {})).cover);
+  assert.ok(ok(await me('POST', `/api/cover/${encodeURIComponent(v.id + '_1')}/ac`, {})).cover);
+  // di nuovo: non cambia niente e non crea doppioni
+  const r2 = ok(await me('POST', '/api/ac/frieren-ab12c/import', {}));
+  assert.deepEqual([r2.created, r2.updated], [[], []]);
+  d = await all();
+  assert.equal(d.edizioni.filter((e) => e.opera === 'frieren-ab12c').length, es.length);
+  // serie che non c'è: errore chiaro, poi col link funziona
+  ok(await me('PUT', '/api/doc/opere/boh-1', { nome: 'Titolo inesistente' }));
+  const no = await me('POST', '/api/ac/boh-1/import', {});
+  assert.equal(no.status, 400);
+  assert.match(no.data.error, /link/);
+  ok(await me('POST', '/api/ac/boh-1/import', { url: 'https://www.animeclick.it/manga/32313/sousou-no-frieren/edizioni' }));
+  assert.ok((await all()).edizioni.some((e) => e.opera === 'boh-1' && e.nome === 'Edizione regolare' && e.usciti === 14));
+  ok(await me('DELETE', '/api/doc/opere/boh-1'));
+  ok(await me('DELETE', '/api/doc/opere/frieren-ab12c'));
+});
+
 await step('variant: elenco da AnimeClick e copertina di ogni variant', async () => {
   const v = ok(await me('GET', '/api/ac/one-piece/variants')).variants;
   assert.deepEqual(v.map((x) => [x.prefix, x.n]), [['One Piece Variant', 111], ['One Piece Limited Edition', 114]]);

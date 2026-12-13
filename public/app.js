@@ -5,6 +5,19 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.8', date: '2026-12-14', title: 'Serie caricate da AnimeClick',
+    groups: [
+      ['Nuova serie', [
+        'Quando aggiungi una serie, l\'app la cerca da sola su AnimeClick e crea tutte le edizioni italiane: quella regolare con i volumi usciti, le altre edizioni (deluxe, new edition…), le variant e i volumi speciali come artbook, fanbook, anthology e romanzi.',
+        'Compila anche autori, volumi e stato in Giappone, editore e stato in Italia, e scarica tutte le copertine.',
+        'Se non la trova, ti chiede il link della scheda AnimeClick.',
+      ]],
+      ['Serie già in libreria', [
+        'Nella pagina della serie c\'è «Carica da AnimeClick»: aggiunge solo quello che manca e collega le edizioni che hai già creato tu.',
+      ]],
+    ],
+  },
+  {
     version: '1.7.8', date: '2026-12-14', title: 'Finestre ferme',
     groups: [['Correzioni', ['Con una finestra aperta (Novità, un volume, impostazioni…) o una copertina ingrandita, la pagina sotto resta ferma: scorre solo la finestra.']]],
   },
@@ -391,12 +404,12 @@ function vOp() {
   const bg = cs.length ? coverOf(cs[0][0], cs[0][1]) : '';
   let h = `<section class="hero">${bg ? `<div class="bgi" style="background-image:url('${esc(bg)}')"></div>` : ''}<div class="wrap"><button class="back" data-a="back">${ICON.back}Libreria</button>
   <div class="hgrid">${cs.length ? coverHtml(cs[0][0], cs[0][1]) : blankCover(o.nome)}<div><h2>${esc(o.nome)}</h2><p>${esc(o.autore || '')}</p>${o.jp ? `<p>In Giappone ${esc(o.jp)} volumi${o.jpStato ? ' · ' + esc(o.jpStato) : ''}</p>` : ''}</div></div>
-  ${o.note ? `<p class="small" style="margin-top:12px">${esc(o.note)}</p>` : ''}<div class="acts"><button class="btn pri" data-a="new-ed">+ Edizione</button><button class="btn" data-a="edit-op">Modifica serie</button></div></div></section><div class="wrap">`;
+  ${o.note ? `<p class="small" style="margin-top:12px">${esc(o.note)}</p>` : ''}<div class="acts">${es.length ? '' : '<button class="btn pri" data-a="acimport">Carica da AnimeClick</button>'}<button class="btn${es.length ? ' pri' : ''}" data-a="new-ed">+ Edizione</button>${es.length ? '<button class="btn" data-a="acimport">Carica da AnimeClick</button>' : ''}<button class="btn" data-a="edit-op">Modifica serie</button></div></div></section><div class="wrap">`;
   for (const t of TORD) {
     const g = es.filter((e) => e.tipo === t);
     if (g.length) h += `<h3 class="sec">${TIPI[t]}</h3><div class="eds">${g.map(edRow).join('')}</div>`;
   }
-  if (!es.length) h += '<p class="empty">Nessuna edizione: aggiungi la prima con «+ Edizione».</p>';
+  if (!es.length) h += '<p class="empty">Nessuna edizione ancora: «Carica da AnimeClick» le trova tutte da sola, oppure aggiungile a mano con «+ Edizione».</p>';
   return h + '</div>';
 }
 function edRow(e) {
@@ -767,6 +780,45 @@ async function acMap(refresh) {
     $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p><p><button class="btn" data-a="aclinkedit">Cambia il link AnimeClick</button> <button class="btn" data-a="autogo">Cerca solo su Google Books</button></p>`;
   }
 }
+// Carica da AnimeClick tutta la serie: edizioni, variant, speciali, dati e copertine
+async function acImport(opId, url) {
+  const o = S.opere[opId];
+  if (!o) return;
+  const job = { k: 'acimp', stop: false };
+  UI.sh = job;
+  openSheet('Carica da AnimeClick', `<p>Cerco <b>${esc(o.nome)}</b> su AnimeClick e leggo tutte le edizioni italiane…</p><p class="small">Ci vogliono pochi secondi.</p>`);
+  let r;
+  try {
+    await (pend['opere/' + opId] || Promise.resolve());
+    r = await api('POST', `/api/ac/${encodeURIComponent(opId)}/import`, url ? { url } : {});
+    await load(); render();
+  } catch (err) {
+    if (UI.sh !== job) return;
+    job.op = opId;
+    $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p><form class="fm" id="fAcImp"><label>Link della scheda su AnimeClick<input name="u" inputmode="url" autocomplete="off" value="${esc(url || o.animeclick || '')}" placeholder="https://www.animeclick.it/manga/…"></label><button class="btn pri">Carica</button></form><p class="small">Cerca la serie su animeclick.it, apri la sua scheda e copia l'indirizzo.</p>`;
+    return;
+  }
+  // copertine di tutto quello che ne è senza
+  const todo = [];
+  for (const e of eds(opId)) {
+    if (isItems(e)) { for (const i of e.items || []) if (i.acId && !S.cover[e.id + '_' + i.n]) todo.push(e.id + '_' + i.n); }
+    else if (e.ac) for (const n of nums(e)) if (!S.cover[e.id + '_' + n]) todo.push(e.id + '_' + n);
+  }
+  const what = [r.created.length ? `Create: <b>${r.created.map(esc).join(', ')}</b>.` : '', r.updated.length ? `Aggiornate: ${r.updated.map(esc).join(', ')}.` : '', !r.created.length && !r.updated.length ? 'Le edizioni erano già tutte qui.' : ''].filter(Boolean).join(' ');
+  const head = `<p>Trovata <b>${esc(r.title || o.nome)}</b>. ${what}</p>${r.related.length ? `<p class="small">Opere collegate nei volumi speciali: ${r.related.map(esc).join(', ')}.</p>` : ''}`;
+  if (UI.sh !== job) return;
+  let done = 0, got = 0;
+  if (todo.length) {
+    $('#shB').innerHTML = `${head}<p>Scarico le copertine: <b id="apr">0 su ${todo.length}</b></p><button class="btn" data-a="astop">Ferma</button>`;
+    for (const id of todo) {
+      if (UI.sh !== job || job.stop) break;
+      try { const c = (await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {})).cover; if (c) { S.cover[id] = c; got++; render(); } } catch {}
+      done++;
+      if (UI.sh === job) $('#apr').textContent = `${done} su ${todo.length}`;
+    }
+  }
+  if (UI.sh === job) $('#shB').innerHTML = `${head}${todo.length ? `<p>Copertine scaricate: ${got}${got < todo.length ? ` su ${todo.length} (le altre puoi cercarle dal volume)` : ''}.</p>` : ''}<p class="small">Fonte: AnimeClick.it. Premi di nuovo «Carica da AnimeClick» quando esce qualcosa di nuovo.</p><button class="btn pri" data-a="close">Chiudi</button>`;
+}
 async function runAuto(onlyGoogle) {
   const e = S.ed[UI.ed];
   const todo = nums(e).filter((n) => !S.cover[e.id + '_' + n]);
@@ -1057,6 +1109,7 @@ document.addEventListener('click', async (ev) => {
     case 'new-ed': UI.del = false; formEd(null); break;
     case 'edit-op': UI.del = false; formOp(S.opere[UI.op]); break;
     case 'new-op': formOp(null); break;
+    case 'acimport': acImport(UI.op); break;
     case 'add-item': formItem(e); break;
     case 'close': closeSheet(); break;
     case 'scan': scan(); break;
@@ -1074,7 +1127,7 @@ document.addEventListener('click', async (ev) => {
       runAuto();
       break;
     }
-    case 'astop': if (UI.sh?.k === 'auto') UI.sh.stop = true; b.textContent = 'Mi fermo…'; break;
+    case 'astop': if (UI.sh?.k === 'auto' || UI.sh?.k === 'acimp') UI.sh.stop = true; b.textContent = 'Mi fermo…'; break;
     case 'backvol': UI.sh = { k: 'vol', n: UI.sh.n }; drawVol(); break;
     case 'pick': {
       const n = UI.sh.n, id = e.id + '_' + n;
@@ -1214,6 +1267,11 @@ document.addEventListener('submit', async (ev) => {
     const old = UI.sh.id ? S.opere[UI.sh.id] : null, id = old ? old.id : uid(d.nome);
     put('opere', id, { ...(old || { ordine: Object.keys(S.opere).length + 1 }), nome: d.nome.trim(), autore: d.autore.trim(), jp: num(d.jp), jpStato: d.jpStato.trim(), note: d.note.trim(), animeclick: /^https?:\/\/(?:www\.)?animeclick\.it\/manga\/\d+/.test(d.animeclick.trim()) ? d.animeclick.trim() : '' });
     closeSheet(); UI.op = id; UI.ed = null; render(); scrollTo(0, 0);
+    if (!old) acImport(id);
+  }
+  if (f.id === 'fAcImp') {
+    if (!/^https?:\/\/(?:www\.)?animeclick\.it\/(manga|novel)\/\d+/.test(String(d.u || '').trim())) { note('Serve il link della scheda: https://www.animeclick.it/manga/…'); return; }
+    acImport(UI.sh.op, String(d.u).trim());
   }
   if (f.id === 'fEd') {
     const old = UI.sh.id ? S.ed[UI.sh.id] : null, id = old ? old.id : uid((S.opere[UI.op]?.nome || '') + ' ' + d.nome);

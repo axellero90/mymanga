@@ -1,7 +1,7 @@
 // MyManga — AnimeClick: la pagina "edizioni" di una serie elenca tutti i volumi italiani di ogni edizione
 // (blu, New Edition, Gazzetta, variant…) con la copertina. La leggiamo al massimo ogni 12 ore e ne teniamo
 // solo l'elenco ridotto: titolo, numero, copertina. Uso personale, citando la fonte nell'app.
-import { bad, notFound, json } from './lib.js';
+import { bad, notFound, json, readJson } from './lib.js';
 import { checkId } from './library.js';
 import { downloadImage, saveCover, coverParts } from './covers.js';
 
@@ -10,10 +10,11 @@ const doFetch = (ctx) => ctx.env.FETCH || fetch;
 
 // Accetta qualsiasi indirizzo della scheda di una serie (…/manga/9556/one-piece, …/edizioni, …/recensioni)
 export function editionsUrl(u) {
-  const m = /^https?:\/\/(?:www\.)?animeclick\.it\/manga\/(\d{1,8})(?:\/([A-Za-z0-9%_.~-]+))?/.exec(String(u || '').trim());
+  const m = /^https?:\/\/(?:www\.)?animeclick\.it\/(manga|novel)\/(\d{1,8})(?:\/([A-Za-z0-9%_.~-]+))?/.exec(String(u || '').trim());
   if (!m) return null;
-  return `https://www.animeclick.it/manga/${m[1]}/${m[2] && m[2] !== 'edizioni' ? m[2] : '_'}/edizioni`;
+  return `https://www.animeclick.it/${m[1]}/${m[2]}/${m[3] && m[3] !== 'edizioni' ? m[3] : '_'}/edizioni`;
 }
+const workUrl = (u) => editionsUrl(u)?.replace(/\/edizioni$/, '');
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", nbsp: ' ', egrave: 'è', eacute: 'é', agrave: 'à', ograve: 'ò', ugrave: 'ù', igrave: 'ì', deg: '°' };
 const decode = (s) => s.replace(/&(#\d+|#x[0-9a-f]+|[a-z0-9]+);/gi, (m, e) => {
@@ -50,6 +51,10 @@ async function loadRows(ctx, operaId, refresh = false) {
   if (!op) throw notFound('Serie non trovata');
   const url = editionsUrl(JSON.parse(op).animeclick);
   if (!url) throw bad('Collega prima la serie alla sua pagina AnimeClick');
+  return rowsFor(ctx, operaId, url, refresh);
+}
+// righe della pagina edizioni di un'opera AnimeClick, con la copia salvata per 12 ore (key: serie, o serie~opera collegata)
+async function rowsFor(ctx, operaId, url, refresh = false) {
   const cached = await ctx.db.prepare('SELECT url, rows, fetched_at FROM ac_cache WHERE opera = ?').bind(operaId).first();
   const fresh = cached && cached.url === url && !refresh && (await ctx.db.prepare("SELECT ? > datetime('now', '-12 hours') AS ok").bind(cached.fetched_at).first('ok'));
   if (fresh) return { url, rows: JSON.parse(cached.rows), fetched_at: cached.fetched_at };
@@ -136,4 +141,214 @@ export async function cover(ctx) {
     }
   }
   return json({ cover: null });
+}
+
+// ======================= importazione automatica di una serie =======================
+// Cerca la serie su AnimeClick, legge la scheda (autori, volumi, stato) e la pagina edizioni,
+// e crea in un colpo le edizioni italiane: regolari (anche deluxe, new edition…), variant e volumi speciali
+// (artbook, fanbook, più le opere collegate come anthology e romanzi). Ripetibile: aggiunge solo quello che manca.
+
+async function getHtml(ctx, url) {
+  try {
+    const r = await doFetch(ctx)(url, { headers: { accept: 'text/html', ...UA } });
+    return r.ok ? await r.text() : '';
+  } catch { return ''; }
+}
+
+// Risultati della ricerca: solo fumetti e romanzi, con il titolo più completo trovato per ogni scheda
+export function parseSearch(html) {
+  const re = /<a\b([^>]*?)href\s*=\s*"((?:https?:\/\/(?:www\.)?animeclick\.it)?\/(manga|novel)\/(\d{1,8})\/([A-Za-z0-9%_.~-]*))"([^>]*)>([\s\S]*?)<\/a>/gi;
+  const out = new Map();
+  let m;
+  while ((m = re.exec(html))) {
+    const attrs = m[1] + ' ' + m[6];
+    if (/\/edizioni$|\/recensioni$/.test(m[2])) continue;
+    const alt = /(?:title|alt)\s*=\s*"([^"]+)"/i.exec(attrs + ' ' + m[7]);
+    const t = clean(m[7]) || (alt ? clean(alt[1]) : '');
+    const key = m[3] + '/' + m[4];
+    const prev = out.get(key);
+    if (!prev) out.set(key, { kind: m[3], id: m[4], url: `https://www.animeclick.it/${m[3]}/${m[4]}/${m[5] || '_'}`, title: t });
+    else if (t.length > prev.title.length && t.length < 160) prev.title = t;
+  }
+  return [...out.values()].filter((x) => x.title);
+}
+
+// Campi della scheda: il testo tra un'etichetta nota e la successiva
+const LABELS = ['Titolo originale', 'Titolo inglese', 'Titolo Kanji', 'Nazionalità', 'Casa Editrice', 'Storia e disegni', 'Storia', 'Disegni', 'Autori', 'Autore', 'Categoria', 'Genere', 'Anno', 'Volumi', 'Capitoli', 'Stato in patria', 'Stato in Italia', 'Serializzato su', 'Disponibilità', 'Valutazione', 'Opinioni', 'Note'];
+export function parseInfo(html) {
+  const text = ' ' + clean(String(html).replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')) + ' ';
+  const start = text.indexOf('Titolo originale');
+  const box = start >= 0 ? text.slice(start, start + 3000) : text.slice(0, 4000);
+  const lab = new RegExp(`(?:^|\\s)(${LABELS.map((l) => l.replace(/ /g, '\\s+')).join('|')})\\s*:?\\s`, 'g');
+  const found = [];
+  let m;
+  while ((m = lab.exec(box))) found.push({ k: m[1].replace(/\s+/g, ' '), i: m.index, j: lab.lastIndex });
+  const f = {};
+  found.forEach((x, k) => { if (!(x.k in f)) f[x.k] = box.slice(x.j, found[k + 1] ? found[k + 1].i : x.j + 120).trim().slice(0, 120); });
+  const stato = (s) => {
+    s = String(s || '').toLowerCase();
+    if (!s) return '';
+    if (/complet|conclus|termin/.test(s)) return 'Completa';
+    if (/corso/.test(s)) return 'In corso';
+    if (/pausa|sospes/.test(s)) return 'In pausa';
+    if (/interrott|cancell/.test(s)) return 'Interrotta';
+    return s[0].toUpperCase() + s.slice(1);
+  };
+  const autori = f['Storia e disegni'] || f.Autori || f.Autore || [...new Set([f.Storia, f.Disegni].filter(Boolean))].join(', ');
+  let editore = String(f['Disponibilità'] || '').replace(/\(.*$/, '').trim();
+  if (/^jpop$/i.test(editore)) editore = 'J-POP';
+  if (/^(non disponibile|inedito|-)$/i.test(editore)) editore = '';
+  const vol = /^\d{1,4}/.exec(f.Volumi || '');
+  return { autore: autori.slice(0, 80), volumi: vol ? +vol[0] : null, statoJp: stato(f['Stato in patria']), statoIt: stato(f['Stato in Italia']), editore: editore.slice(0, 60) };
+}
+
+const IMPORT_VARIANT = /variant|limited|celebration|anniversar|foil|cover edition|collector|popstore/i;
+const deTitle = (t, main) => {
+  t = String(t);
+  const b = norm(main);
+  let r = t;
+  // tolgo il titolo della serie all'inizio, lasciando il resto com'è scritto
+  if (b && norm(t).startsWith(b)) for (let i = 1; i <= t.length; i++) if (norm(t.slice(0, i)) === b) { r = t.slice(i); break; }
+  r = r.replace(/^[\s\-–—:·,]+/, '').trim();
+  return r ? r[0].toUpperCase() + r.slice(1) : '';
+};
+
+// Scelta della scheda giusta tra i risultati: un fumetto, col titolo più vicino a quello della serie
+export function pickWork(results, name) {
+  const q = norm(name);
+  const sc = (r) => {
+    const t = norm(r.title);
+    let s = 0;
+    if (t === q) s = 100; else if (t.startsWith(q)) s = 80; else if (t.includes(q)) s = 60;
+    else { const w = q.split(' ').filter((x) => x.length > 1); s = w.length && w.every((x) => t.includes(x)) ? 40 : 0; }
+    return s ? s - t.length / 100 : 0;
+  };
+  return results.filter((r) => r.kind === 'manga').map((r) => ({ r, s: sc(r) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0]?.r || null;
+}
+
+export async function importSeries(ctx) {
+  const operaId = checkId(ctx.params.opera, 'Serie');
+  const body = await readJson(ctx.req).catch(() => ({}));
+  const row = await ctx.db.prepare('SELECT data FROM opere WHERE id = ?').bind(operaId).first('data');
+  if (!row) throw notFound('Serie non trovata');
+  const op = JSON.parse(row);
+
+  // 1. la scheda della serie: link già salvato, link passato, oppure ricerca per titolo
+  let url = workUrl(body.url) || workUrl(op.animeclick), title = '', related = [];
+  const results = parseSearch(await getHtml(ctx, 'https://www.animeclick.it/cerca?name=' + encodeURIComponent(String(op.nome || '').slice(0, 80))));
+  if (!url) {
+    const w = pickWork(results, op.nome);
+    if (!w) throw bad(`Non trovo «${op.nome}» su AnimeClick: incolla il link della sua scheda`);
+    url = workUrl(w.url);
+    title = w.title;
+  }
+  const mainId = /\/(?:manga|novel)\/(\d+)/.exec(url)[1];
+  if (!title) title = results.find((r) => r.id === mainId)?.title || '';
+
+  // 2. scheda: autori, volumi in Giappone, stato, editore italiano
+  const info = parseInfo(await getHtml(ctx, url));
+  const { rows } = await rowsFor(ctx, operaId, editionsUrl(url), true);
+  if (!title) {
+    // titolo italiano: il prefisso più comune tra i volumi numerati
+    const cnt = {};
+    for (const r of rows) if (r.n != null && !IMPORT_VARIANT.test(r.prefix)) cnt[r.prefix] = (cnt[r.prefix] || 0) + 1;
+    title = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0] || op.nome;
+  }
+  // opere collegate trovate con la ricerca (anthology, spin-off, romanzi) che portano il titolo della serie
+  const tn = norm(title);
+  related = results.filter((r) => r.id !== mainId && tn && norm(r.title).startsWith(tn) && norm(r.title) !== tn).slice(0, 4);
+
+  // 3. edizioni esistenti della serie
+  const eds = (await ctx.db.prepare('SELECT id, data FROM edizioni WHERE opera = ?').bind(operaId).all()).results.map((r) => ({ ...JSON.parse(r.data), id: r.id }));
+  let ordine = Math.max(0, ...eds.map((e) => +e.ordine || 0));
+  const save = new Map();
+  const touch = (e) => save.set(e.id, e);
+  const baseEd = (id, nome, tipo, extra = {}) => ({ id, opera: operaId, nome, tipo, editore: info.editore, lingua: 'Italiano', usciti: 0, previsti: null, stato: '', colore: '#8a8a8a', note: '', verifica: false, ac: '', ordine: ++ordine, items: [], ...extra });
+  const sid = (s) => (operaId + '-' + String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).slice(0, 100);
+
+  // gruppi di volumi numerati
+  const groups = new Map();
+  for (const r of rows) {
+    if (r.n == null || r.reprint) continue;
+    const g = groups.get(r.prefix) || { prefix: r.prefix, max: 0, list: [] };
+    g.max = Math.max(g.max, r.n); g.list.push(r);
+    groups.set(r.prefix, g);
+  }
+  const isVariant = (g) => IMPORT_VARIANT.test(g.prefix) || (/deluxe|special edition/i.test(g.prefix) && g.list.length === 1 && g.max <= 1);
+  const created = [], updated = [];
+  const regular = [...groups.values()].filter((g) => !isVariant(g)).sort((a, b) => (norm(a.prefix) === tn ? -1 : 0) - (norm(b.prefix) === tn ? -1 : 0) || b.list.length - a.list.length);
+  for (const g of regular) {
+    const main = norm(g.prefix) === tn || regular.length === 1;
+    let e = eds.find((x) => x.ac === g.prefix);
+    // la prima edizione regolare fatta a mano, ancora senza collegamento, diventa quella principale
+    if (!e && main) e = eds.find((x) => x.tipo === 'regolare' && !x.ac && !save.has(x.id));
+    if (e) {
+      const up = { ...e, ac: g.prefix };
+      if (g.max > (+e.usciti || 0)) up.usciti = g.max;
+      if (!up.editore && info.editore) up.editore = info.editore;
+      if (!up.stato && main && info.statoIt) up.stato = info.statoIt;
+      if (JSON.stringify(up) !== JSON.stringify(e)) { touch(up); updated.push(up.nome); }
+      continue;
+    }
+    const nome = main ? 'Edizione regolare' : deTitle(g.prefix, title) || g.prefix;
+    const ne = baseEd(sid(main ? 'ac-main' : 'ac-' + g.prefix), nome, 'regolare', { ac: g.prefix, usciti: g.max, stato: main ? info.statoIt : '' });
+    touch(ne); eds.push(ne); created.push(ne.nome);
+  }
+
+  // variant: un'edizione a elenco, un elemento per volume AnimeClick
+  const varRows = [...groups.values()].filter(isVariant).flatMap((g) => g.list);
+  if (varRows.length) {
+    let e = eds.find((x) => x.tipo === 'variant');
+    const isNew = !e;
+    if (!e) e = baseEd(sid('variant'), 'Variant e limited', 'variant');
+    const items = [...(e.items || [])];
+    let next = Math.max(0, ...items.map((i) => +i.n)) + 1, added = 0;
+    for (const r of varRows.sort((a, b) => a.n - b.n)) {
+      if (items.some((i) => String(i.acId) === r.id) || (e.exclude || []).includes(r.id)) continue;
+      items.push({ n: next++, t: deTitle(r.prefix, title) || 'Variant', vol: r.n, acId: r.id, ed: '', isbn: '' });
+      added++;
+    }
+    if (added) { touch({ ...e, items }); (isNew ? created : updated).push(e.nome); if (isNew) eds.push(e); }
+  }
+
+  // volumi speciali: quelli senza numero della serie + i volumi delle opere collegate
+  const spec = rows.filter((r) => r.n == null).map((r) => ({ id: r.id, t: deTitle(r.t, title) || r.t }));
+  for (const w of related) {
+    const rel = await rowsFor(ctx, operaId + '~' + w.kind + w.id, editionsUrl(w.url)).catch(() => null);
+    const wt = deTitle(w.title, title) || w.title;
+    const list = rel?.rows?.filter((r) => !r.reprint) || [];
+    const nums = new Set(list.map((r) => r.n));
+    for (const r of list) {
+      if (IMPORT_VARIANT.test(r.prefix) && list.length > 1) continue;
+      spec.push({ id: r.id, t: wt + (r.n != null && nums.size > 1 ? ' ' + r.n : '') });
+    }
+  }
+  if (spec.length) {
+    let e = eds.find((x) => x.tipo === 'speciale');
+    const isNew = !e;
+    if (!e) e = baseEd(sid('speciali'), 'Volumi speciali', 'speciale');
+    const items = [...(e.items || [])];
+    let next = Math.max(0, ...items.map((i) => +i.n)) + 1, added = 0;
+    for (const s of spec) {
+      if (items.some((i) => String(i.acId) === s.id || norm(i.t) === norm(s.t)) || (e.exclude || []).includes(s.id)) continue;
+      items.push({ n: next++, t: s.t.slice(0, 120), acId: s.id, ed: info.editore || '', isbn: '' });
+      added++;
+    }
+    if (added) { touch({ ...e, items }); (isNew ? created : updated).push(e.nome); }
+  }
+
+  // 4. la serie: link e dati mancanti
+  const opUp = { ...op, animeclick: url };
+  if (!opUp.autore && info.autore) opUp.autore = info.autore;
+  if (!opUp.jp && info.volumi) opUp.jp = info.volumi;
+  if (!opUp.jpStato && info.statoJp) opUp.jpStato = info.statoJp;
+  delete opUp.id;
+  const stmts = [ctx.db.prepare("UPDATE opere SET data = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(opUp), operaId)];
+  for (const e of save.values()) {
+    const { id, ...d } = e;
+    stmts.push(ctx.db.prepare(`INSERT INTO edizioni (id, opera, data, updated_at) VALUES (?,?,?, datetime('now'))
+      ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`).bind(id, operaId, JSON.stringify(d)));
+  }
+  await ctx.db.batch(stmts);
+  return json({ url, title, related: related.map((r) => r.title), created, updated, editions: [...save.keys()] });
 }

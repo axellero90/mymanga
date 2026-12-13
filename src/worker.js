@@ -30,6 +30,7 @@ const routes = [
   ['POST', '/api/cover/:id/move', cov.moveCover],
   ['GET', '/api/ac/:opera', ac.groups],
   ['GET', '/api/ac/:opera/variants', ac.variants],
+  ['POST', '/api/ac/:opera/import', ac.importSeries],
   ['POST', '/api/cover/:id/ac', ac.cover],
 
   ['GET', '/api/backup', bk.backupDownload],

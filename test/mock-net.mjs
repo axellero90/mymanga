@@ -24,6 +24,27 @@ const AC_PAGE = `<html><body><table>
 <tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/One Piece Limited Edition-edizione-5114.jpg"></td><td><a href="/edizione/5114/x">One Piece Limited Edition 114</a></td></tr>
 </table></body></html>`;
 
+// Frieren su AnimeClick: ricerca, scheda, edizioni, più un'anthology e un romanzo collegati
+const FR = 'Frieren - Oltre la fine del viaggio';
+const FR_SEARCH = `<html><body><h2>Opere</h2><div class="opera"><a href="https://www.animeclick.it/manga/32313/sousou-no-frieren"><img src="/x.jpg" alt="${FR}"></a> <a href="https://www.animeclick.it/manga/32313/sousou-no-frieren"><b>${FR}</b></a> Fumetto</div>
+<div class="opera"><a href="https://www.animeclick.it/anime/45427/sousou-no-frieren">Frieren - Oltre la Fine del Viaggio</a> Animazione</div>
+<div class="opera"><a href="/manga/54568/sousou-no-frieren-anthology">${FR} - Anthology</a> Fumetto</div>
+<div class="opera"><a href="/novel/55602/shousetsu-sousou-no-frieren-zensou">${FR}: preludio</a> Light Novel</div>
+<div class="opera"><a href="/manga/99999/altro-manga">Un altro manga con Frieren in copertina</a></div></body></html>`;
+const FR_INFO = `<html><head><script>var x = "Storia finta";</script></head><body><nav>Volumi Storia</nav><h1>${FR}</h1><dl>
+<dt>Titolo originale</dt><dd>Sōsō no Frieren</dd><dt>Nazionalità</dt><dd>Giappone</dd><dt>Casa Editrice</dt><dd>Shogakukan</dd>
+<dt>Storia</dt><dd><a href="/autore/1">Kanehito Yamada</a></dd><dt>Disegni</dt><dd><a href="/autore/2">Tsukasa Abe</a></dd>
+<dt>Categoria</dt><dd>Shounen</dd><dt>Anno</dt><dd>2020</dd><dt>Volumi</dt><dd>15</dd><dt>Capitoli</dt><dd>147</dd>
+<dt>Stato in patria</dt><dd>in corso</dd><dt>Stato in Italia</dt><dd>in corso</dd><dt>Disponibilità</dt><dd>JPOP (compralo su <a href="#">Mangayo!</a>)</dd>
+<dt>Valutazione</dt><dd>8,5</dd></dl></body></html>`;
+const frRow = (id, t) => `<tr><td><img src="https://www.animeclick.it/immagini/manga/Frieren/edizioni/f-${id}.jpg"></td><td><a href="/edizione/${id}/frieren">${t}</a></td><td>6,50 &euro;</td></tr>`;
+const FR_ED = `<table>${[1, 2, 3, 13, 14].map((n) => frRow(3089470 + n, `${FR}  ${n}`)).join('')}
+${frRow(3089500, `${FR} Variant 1`)}${frRow(3090100, `${FR} Variant Popstore 3`)}${frRow(3090200, `${FR} - Edizione deluxe 1`)}
+${frRow(18000, `${FR} - Art Works`)}${frRow(19410, `${FR} - Official Fanbook`)}${frRow(3089600, `${FR}  1 (1&deg; Ristampa)`)}</table>`;
+const FR_ANTH = `<table>${frRow(4000001, `${FR} - Anthology`)}</table>`;
+const FR_NOVEL = `<table>${frRow(4100001, `${FR}: preludio`)}</table>`;
+const html = (t) => new Response(t, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+
 export async function mockFetch(input, init = {}) {
   const url = new URL(typeof input === 'string' ? input : input.url);
   calls.push(url.href);
@@ -51,6 +72,12 @@ export async function mockFetch(input, init = {}) {
   if (h === 'openlibrary.org' && p === '/search.json') return js({ docs: [{ title: 'Dandadan 3', cover_i: 456, isbn: ['9788834900000'] }] });
   if (h === 'covers.openlibrary.org' && p === '/b/id/123-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://ia800100.us.archive.org/view/123.jpg' } });
   if (h === 'covers.openlibrary.org' && p === '/b/id/666-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://evil.example/x.jpg' } });
+  if (h === 'www.animeclick.it' && p === '/cerca') return /frieren/i.test(url.searchParams.get('name') || '') ? html(FR_SEARCH) : html('<html><p>Nessun risultato</p></html>');
+  if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren') return html(FR_INFO);
+  if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren/edizioni') return html(FR_ED);
+  if (h === 'www.animeclick.it' && p === '/manga/54568/sousou-no-frieren-anthology/edizioni') return html(FR_ANTH);
+  if (h === 'www.animeclick.it' && p === '/novel/55602/shousetsu-sousou-no-frieren-zensou/edizioni') return html(FR_NOVEL);
+  if (h === 'www.animeclick.it' && p.startsWith('/novel/')) return new Response('nope', { status: 404 });
   if (h === 'www.animeclick.it' && p === '/manga/9556/one-piece/edizioni') return new Response(AC_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   if (h === 'www.animeclick.it' && p.startsWith('/manga/')) return new Response('nope', { status: 404 });
   if (h === 'www.animeclick.it' && p === '/edizione/1996670/_') return new Response('<html><img src="/img/logo.png"><img class="cover" src="https://www.animeclick.it/immagini/manga/One_Piece_Blue_Deep/edizioni/One Piece Blue Deep-edizione-1996670.jpg"></html>', { headers: { 'content-type': 'text/html' } });
