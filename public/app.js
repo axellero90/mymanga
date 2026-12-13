@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.5', date: '2026-12-14', title: 'One Piece Gold',
+    groups: [['One Piece', ['Variant: aggiunta la 20th Anniversary Limited Edition - Gold del vol. 1 (Lucca 2017), accanto alla Silver.']]],
+  },
+  {
     version: '1.7.4', date: '2026-12-13', title: 'Volumi speciali',
     groups: [['Correzioni', ['Se mancava, torna la sezione «Volumi speciali» di One Piece con Wanted!, Doors! 1–3 e il libro da colorare (solo quelli che non hai già in un\'altra sezione).']]],
   },
