@@ -3,6 +3,15 @@
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.4.3', date: '2026-12-13', title: 'Scansione delle variant',
+    groups: [
+      ['Scansiona', [
+        'Se scansioni una variant (o un volume speciale) che è già nell\'elenco, l\'app ti fa scegliere quale è e ci collega il codice, invece di crearne un doppione.',
+        'L\'app propone da sola la variant giusta in base al numero del volume.',
+      ]],
+    ],
+  },
+  {
     version: '1.4.2', date: '2026-12-13', title: 'Categoria degli elementi',
     groups: [
       ['Variant e speciali', [
@@ -687,7 +696,7 @@ function guessOp(info) { const t = (info.title || '').toLowerCase(); return (ops
 function guessEd(op, info) {
   const es = eds(op), t = (info.title || '').toLowerCase(), p = (info.publisher || '').toLowerCase();
   const pub = (e) => e.editore && p && p.includes(e.editore.toLowerCase().split(/[\s(·]/)[0]);
-  return (es.find((e) => /new edition/.test(t) && /new edition/i.test(e.nome)) || es.find((e) => e.tipo === 'regolare' && pub(e) && !/new edition/i.test(e.nome)) || es.find((e) => e.tipo === 'regolare') || es[0])?.id || '';
+  return (es.find((e) => /variant|limited/.test(t) && isVar(e)) || es.find((e) => /new edition/.test(t) && /new edition/i.test(e.nome)) || es.find((e) => e.tipo === 'regolare' && pub(e) && !/new edition/i.test(e.nome)) || es.find((e) => e.tipo === 'regolare') || es[0])?.id || '';
 }
 
 async function handleIsbn(raw) {
@@ -710,6 +719,13 @@ async function handleIsbn(raw) {
   UI.sh = { k: 'add', info };
   drawAdd();
 }
+// Edizioni a elenco (variant, speciali, lingue): si sceglie un elemento che c'è già oppure se ne crea uno nuovo
+function addItemFields(e, info) {
+  const its = e.items || [], num = guessNum(info.title), tt = nrm(info.title);
+  const pre = isVar(e) ? its.find((i) => num !== '' && Number(i.vol) === num) : its.find((i) => i.t && (tt.includes(nrm(i.t)) || nrm(i.t).includes(tt)));
+  return `<label>Quale<select name="item" id="adIt">${its.map((i) => `<option value="${+i.n}" ${pre && +pre.n === +i.n ? 'selected' : ''}>${esc(label(e, +i.n))}${has(e, +i.n) ? ' · ce l\'hai' : ''}</option>`).join('')}<option value="__new" ${pre ? '' : 'selected'}>Nuovo elemento…</option></select></label>
+  <div id="adNew" class="fm" ${pre ? 'hidden' : ''}>${isVar(e) ? `<label>Volume numero<input name="vol" type="number" inputmode="numeric" min="0" value="${esc(num)}"></label>` : ''}<label>${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Nome della variant' : 'Titolo'}<input name="t" value="${esc(isVar(e) ? 'Variant' : info.title || '')}"></label></div>`;
+}
 function drawAdd(opSel, edSel) {
   const info = UI.sh.info;
   const op = opSel || guessOp(info), ed = edSel || guessEd(op, info), e = S.ed[ed];
@@ -721,7 +737,7 @@ function drawAdd(opSel, edSel) {
   openSheet('Aggiungi alla libreria', `${head}<form class="fm" id="fAdd" style="margin-top:12px">
   <label>Serie<select name="op" id="adOp">${opsSorted().map((o) => `<option value="${esc(o.id)}" ${o.id === op ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
   <label>Edizione<select name="ed" id="adEd">${eds(op).map((x) => `<option value="${esc(x.id)}" ${x.id === ed ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
-  ${items ? `<label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input name="t" required value="${esc(info.title || '')}"></label>` : `<label>Numero del volume<input name="n" type="number" inputmode="numeric" min="1" required value="${esc(guessNum(info.title))}"></label>`}
+  ${items ? addItemFields(e, info) : `<label>Numero del volume<input name="n" type="number" inputmode="numeric" min="1" required value="${esc(guessNum(info.title))}"></label>`}
   <label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label>
   <button class="btn pri">Salva</button></form>${opsSorted().length ? '' : '<p class="err">Prima crea una serie dalla Libreria.</p>'}`);
 }
@@ -730,10 +746,15 @@ async function saveAdd(d) {
   if (!e) { note('Scegli un\'edizione'); return; }
   let n;
   if (isItems(e)) {
-    const t = String(d.t || '').trim();
-    const ex = (e.items || []).find((i) => i.isbn === info.isbn || String(i.t).toLowerCase() === t.toLowerCase());
-    if (ex) { n = +ex.n; if (!ex.isbn) put('edizioni', e.id, { ...e, items: e.items.map((i) => (+i.n === n ? { ...i, isbn: info.isbn } : i)) }); }
-    else { n = Math.max(0, ...nums(e)) + 1; put('edizioni', e.id, { ...e, items: [...(e.items || []), { n, t, ed: info.publisher || '', isbn: info.isbn }] }); }
+    if (d.item && d.item !== '__new') {
+      // elemento che c'era già: gli colleghiamo il codice, così la prossima scansione lo apre subito
+      n = +d.item;
+      put('edizioni', e.id, { ...e, items: (e.items || []).map((i) => (+i.n === n ? { ...i, isbn: info.isbn } : i)) });
+    } else {
+      const t = String(d.t || '').trim() || (isVar(e) ? 'Variant' : info.title || 'Senza titolo');
+      n = Math.max(0, ...nums(e)) + 1;
+      put('edizioni', e.id, { ...e, items: [...(e.items || []), { n, t, ed: info.publisher || '', isbn: info.isbn, ...(isVar(e) ? { vol: Math.max(0, Math.round(+d.vol || 0)) } : {}) }] });
+    }
   } else {
     n = Math.round(+d.n);
     if (!(n >= 1)) { note('Numero non valido'); return; }
@@ -943,6 +964,7 @@ document.addEventListener('change', async (ev) => {
     return;
   }
   if (t.id === 'scanPhoto') { const f = t.files && t.files[0]; t.value = ''; if (f) scanPhoto(f); return; }
+  if (t.id === 'adIt') { $('#adNew').hidden = t.value !== '__new'; return; }
   if (t.id === 'mvTo') { $('#mvNewL').hidden = t.value !== '__new'; return; }
   if (t.id === 'adOp' && UI.sh?.k === 'add') { drawAdd(t.value, guessEd(t.value, UI.sh.info)); return; }
   if (t.id === 'adEd' && UI.sh?.k === 'add') { drawAdd($('#adOp').value, t.value); return; }
