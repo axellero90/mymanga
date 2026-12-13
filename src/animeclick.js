@@ -113,6 +113,20 @@ export async function cover(ctx) {
   } else {
     cands = rows.filter((r) => r.prefix === ed.ac && r.n === c.n).sort((a, b) => a.reprint - b.reprint);
   }
+  // elemento collegato a un volume AnimeClick che non sta nella pagina edizioni della serie
+  // (per esempio i Data Book, che su AnimeClick sono opere a parte): si legge la pagina di quel volume
+  if (item?.acId && !cands.some((r) => r.img) && /^\d{1,10}$/.test(String(item.acId))) {
+    try {
+      const r = await doFetch(ctx)(`https://www.animeclick.it/edizione/${item.acId}/_`, { headers: { accept: 'text/html', ...UA } });
+      if (r.ok) {
+        const m = /(?:data-src|src)\s*=\s*"([^"]*(?:Manga_Cover|immagini\/manga)[^"]*)"/i.exec(await r.text());
+        if (m) {
+          const src = new URL(decode(m[1]).replace(/ /g, '%20'), 'https://www.animeclick.it/').href;
+          if (/^https:\/\/(www\.)?animeclick\.it\//.test(src)) cands = [{ img: src }];
+        }
+      }
+    } catch {}
+  }
   for (const r of cands) {
     if (!r.img) continue;
     for (const u of [r.img.replace(/-thumb-mini(\.\w+)$/, '$1'), r.img]) {

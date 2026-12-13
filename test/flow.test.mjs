@@ -209,6 +209,15 @@ await step('Io sono One Piece: due edizioni da 3 volumi; copertina dal codice vi
   assert.equal(r.cover.source, 'img2.libreriauniversitaria.it');
 });
 
+await step('Data Book: copertina dalla pagina del volume su AnimeClick', async () => {
+  const d = await all();
+  const db = d.edizioni.find((e) => e.id === 'op-databook');
+  ok(await me('PUT', '/api/doc/edizioni/op-databook', { ...db, items: [{ n: 1, t: 'One Piece Blue Deep - Characters World', acId: '1996670' }] }));
+  const r = ok(await me('POST', '/api/cover/op-databook_1/ac', {}));
+  assert.equal(r.cover.source, 'animeclick.it');
+  assert.ok(calls().some((u) => u.includes('One%20Piece%20Blue%20Deep-edizione-1996670.jpg')));
+});
+
 await step('backup: scarica, ripristina (anche il formato della prima versione) e torna uguale', async () => {
   const before = await all();
   const bk = await me('GET', '/api/backup');

@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.6.2', date: '2026-12-13', title: 'Data Book',
+    groups: [
+      ['One Piece', [
+        'Aggiunti ai Data Book gli altri usciti in Italia: Yellow - Grand Elements, Green - Secret Pieces e Blue Deep - Characters World.',
+        'Premi «Copertine» nel Data Book: Green e Blue Deep prendono la copertina dalla loro pagina su AnimeClick.',
+      ]],
+    ],
+  },
+  {
     version: '1.6.1', date: '2026-12-13', title: 'One Piece 20th Anniversary Silver',
     groups: [
       ['One Piece', [
@@ -689,7 +698,7 @@ async function runAuto(onlyGoogle) {
     if (UI.sh !== job || job.stop) break;
     const id = e.id + '_' + n;
     let got = null;
-    if (useAc) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {})).cover; if (got) fa++; } catch {} }
+    if (useAc || itemOf(e, n)?.acId) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {})).cover; if (got) fa++; } catch {} }
     if (!got) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/auto`, {})).cover; if (got) fg++; } catch {} }
     if (got) { S.cover[id] = got; render(); }
     done++;

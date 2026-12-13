@@ -52,6 +52,7 @@ export async function mockFetch(input, init = {}) {
   if (h === 'covers.openlibrary.org' && p === '/b/id/666-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://evil.example/x.jpg' } });
   if (h === 'www.animeclick.it' && p === '/manga/9556/one-piece/edizioni') return new Response(AC_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   if (h === 'www.animeclick.it' && p.startsWith('/manga/')) return new Response('nope', { status: 404 });
+  if (h === 'www.animeclick.it' && p === '/edizione/1996670/_') return new Response('<html><img src="/img/logo.png"><img class="cover" src="https://www.animeclick.it/immagini/manga/One_Piece_Blue_Deep/edizioni/One Piece Blue Deep-edizione-1996670.jpg"></html>', { headers: { 'content-type': 'text/html' } });
   if (h === 'www.animeclick.it' && p.endsWith('3112147.jpg')) return new Response('not found', { status: 404 });
   if (h === 'www.animeclick.it') return new Response(jpeg(8000), { headers: { 'content-type': 'image/jpeg' } });
   if (h === 'img2.libreriauniversitaria.it' && p === '/BIT/500/215/9788804792154.jpg') return new Response(jpeg(9000), { headers: { 'content-type': 'image/jpeg' } });
