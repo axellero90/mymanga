@@ -3,6 +3,15 @@
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.4.1', date: '2026-12-13', title: 'Scanner migliorato',
+    groups: [
+      ['Scansiona', [
+        'La fotocamera usa la risoluzione più alta e il lettore cerca solo i codici dei libri: legge meglio anche su iPhone.',
+        'Nuovo pulsante «Scatta una foto del codice»: se il video non lo legge, una foto nitida funziona quasi sempre.',
+      ]],
+    ],
+  },
+  {
     version: '1.4', date: '2026-12-13', title: 'Variant e trascina per aggiornare',
     groups: [
       ['Variant', [
@@ -556,36 +565,74 @@ function loadScript(src) {
 }
 function scan() {
   UI.sh = { k: 'scan' };
-  openSheet('Scansiona', '<div class="cam"><video id="vid" playsinline muted autoplay></video></div><p class="small" id="scst">Inquadra il codice a barre sul retro del volume.</p><form class="fm" id="fIsbn"><label>Oppure scrivi il codice (ISBN)<input name="isbn" inputmode="numeric" autocomplete="off" placeholder="978…"></label><button class="btn">Cerca</button></form>');
+  openSheet('Scansiona', '<div class="cam"><video id="vid" playsinline muted autoplay></video></div><p class="small" id="scst">Avvicina il codice a barre finché riempie quasi tutta la larghezza, e tienilo fermo.</p><p><label class="btn pri" style="width:100%">Scatta una foto del codice<input type="file" accept="image/*" capture="environment" id="scanPhoto" hidden></label></p><form class="fm" id="fIsbn"><label>Oppure scrivi il codice (ISBN)<input name="isbn" inputmode="numeric" autocomplete="off" placeholder="978…"></label><button class="btn">Cerca</button></form>');
   startCam();
 }
+// Lettore ZXing solo per i codici dei libri, con la ricerca più accurata
+function zxReader() {
+  const Z = window.ZXing, hints = new Map();
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A]);
+  hints.set(Z.DecodeHintType.TRY_HARDER, true);
+  return new Z.BrowserMultiFormatReader(hints, 120);
+}
+const camCons = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false };
+async function hasNative() { try { return 'BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13'); } catch { return false; } }
 async function startCam() {
   const v = $('#vid'), st = $('#scst');
-  if (!navigator.mediaDevices?.getUserMedia) { st.textContent = 'Fotocamera non disponibile qui: scrivi il codice qui sotto.'; return; }
-  const cons = { video: { facingMode: { ideal: 'environment' } }, audio: false };
+  if (!navigator.mediaDevices?.getUserMedia) { st.textContent = 'Fotocamera non disponibile qui: scatta una foto del codice o scrivilo.'; return; }
   try {
-    let native = false;
-    try { native = 'BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13'); } catch {}
-    if (native) {
-      const stream = await navigator.mediaDevices.getUserMedia(cons);
+    if (await hasNative()) {
+      const stream = await navigator.mediaDevices.getUserMedia(camCons);
       if (UI.sh?.k !== 'scan') { stream.getTracks().forEach((t) => t.stop()); return; }
+      try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch {}
       v.srcObject = stream; await v.play();
       const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] });
       let alive = true;
       camStop = () => { alive = false; stream.getTracks().forEach((t) => t.stop()); };
-      const tick = async () => { if (!alive) return; try { const r = await det.detect(v); if (r[0]?.rawValue) { gotCode(r[0].rawValue); return; } } catch {} setTimeout(tick, 200); };
+      const tick = async () => { if (!alive) return; try { const r = await det.detect(v); if (r[0]?.rawValue) { gotCode(r[0].rawValue); return; } } catch {} setTimeout(tick, 150); };
       tick();
     } else {
       st.textContent = 'Preparo il lettore…';
       await loadScript(ZXING);
       if (UI.sh?.k !== 'scan') return;
-      const reader = new window.ZXing.BrowserMultiFormatReader();
+      const reader = zxReader();
       camStop = () => reader.reset();
-      st.textContent = 'Inquadra il codice a barre sul retro del volume.';
-      reader.decodeFromConstraints(cons, v, (res) => { if (res) gotCode(res.getText()); });
+      st.textContent = 'Avvicina il codice a barre finché riempie quasi tutta la larghezza, e tienilo fermo. Se non lo legge, scatta una foto.';
+      reader.decodeFromConstraints(camCons, v, (res) => { if (res) gotCode(res.getText()); });
     }
   } catch {
-    st.textContent = 'Non riesco ad aprire la fotocamera: controlla il permesso nelle impostazioni del telefono, oppure scrivi il codice qui sotto.';
+    st.textContent = 'Non riesco ad aprire la fotocamera: controlla il permesso nelle impostazioni del telefono, oppure scatta una foto del codice.';
+  }
+}
+// Foto del codice: più nitida del video, si legge meglio
+async function scanPhoto(file) {
+  const st = $('#scst');
+  if (camStop) { try { camStop(); } catch {} camStop = null; }
+  if (st) st.textContent = 'Leggo il codice nella foto…';
+  try {
+    const url = URL.createObjectURL(file);
+    const im = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+    const tries = [];
+    for (const max of [1600, 1000, 2400]) {
+      const s = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      tries.push(c);
+    }
+    URL.revokeObjectURL(url);
+    let code = null;
+    if (await hasNative()) {
+      for (const c of tries) { const r = await new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }).detect(c); if (r[0]?.rawValue) { code = r[0].rawValue; break; } }
+    }
+    if (!code) {
+      await loadScript(ZXING);
+      const reader = zxReader();
+      for (const c of tries) { try { code = (await reader.decodeFromImageUrl(c.toDataURL('image/jpeg', 0.92))).getText(); break; } catch {} }
+    }
+    if (code) { gotCode(code); return; }
+    if (st) st.textContent = 'Non riesco a leggere il codice nella foto: avvicinati di più (il codice deve essere grande e nitido) e riprova, oppure scrivi le cifre qui sotto.';
+  } catch {
+    if (st) st.textContent = 'Non riesco ad aprire la foto: riprova o scrivi le cifre qui sotto.';
   }
 }
 function gotCode(code) {
@@ -835,6 +882,7 @@ document.addEventListener('change', async (ev) => {
     } catch { note('Questo file non è un backup di MyManga.'); }
     return;
   }
+  if (t.id === 'scanPhoto') { const f = t.files && t.files[0]; t.value = ''; if (f) scanPhoto(f); return; }
   if (t.id === 'adOp' && UI.sh?.k === 'add') { drawAdd(t.value, guessEd(t.value, UI.sh.info)); return; }
   if (t.id === 'adEd' && UI.sh?.k === 'add') { drawAdd($('#adOp').value, t.value); return; }
   const e = S.ed[UI.ed];
