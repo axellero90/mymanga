@@ -3,6 +3,18 @@
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.3', date: '2026-12-13', title: 'Grafica nuova',
+    groups: [
+      ['Aspetto', [
+        'Grafica rifatta: contano le copertine. Le serie mostrano le loro copertine, le edizioni la loro miniatura, niente più strisce colorate.',
+        'Nella griglia il numero del volume è sotto la copertina; il pallino rosso indica i volumi da leggere.',
+        'Tieni premuto su una copertina per vederla grande, con serie, edizione e numero.',
+        'Versione accanto al nome (toccala per le novità) e ingranaggio delle impostazioni in alto.',
+        'Barra in basso con Libreria, Mancanti, Scansiona al centro, Statistiche e Wishlist.',
+      ]],
+    ],
+  },
+  {
     version: '1.2', date: '2026-12-13', title: 'Copertine da AnimeClick',
     groups: [
       ['Copertine', [
@@ -45,8 +57,9 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ls = { get(k) { try { return localStorage.getItem('mm_' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('mm_' + k, v); } catch {} } };
 const KEY = { opere: 'opere', edizioni: 'ed', copie: 'copie' };
 const S = { opere: {}, ed: {}, copie: {}, cover: {} };
-const UI = { tab: 'libreria', op: null, ed: null, q: '', lay: ls.get('lay') || 'grid', rap: false, sh: null, del: false, imp: null };
+const UI = { find: false, tab: 'libreria', op: null, ed: null, q: '', lay: ls.get('lay') || 'grid', rap: false, sh: null, del: false, imp: null };
 let IX = {}, camStop = null, loaded = false;
+const APP_VERSION = CHANGELOG[0].version;
 const TIPI = { regolare: 'Edizioni', edicola: 'Edicola', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' };
 const TORD = ['regolare', 'edicola', 'speciale', 'mondo'];
 const slug = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
@@ -127,106 +140,188 @@ async function refresh() {
 }
 
 // ======================= viste =======================
+const ICON = {
+  back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M9 5l7 7-7 7"/></svg>',
+  grid: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+};
+// copertina: immagine se c'è, altrimenti un segnaposto sobrio con serie e numero
+function coverHtml(e, n, badge = '') {
+  const u = coverOf(e, n), it = itemOf(e, n), o = S.opere[e.opera] || {};
+  return `<span class="cover">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span class="ph"><small>${esc(o.nome || '')}</small><b class="${it ? 't' : ''}">${esc(it ? it.t : n)}</b></span>`}${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</span>`;
+}
+const blankCover = (title) => `<span class="cover"><span class="ph"><small>${esc(title)}</small><b></b></span></span>`;
+// il volume più rappresentativo di un'edizione: l'ultimo che hai con copertina, poi qualsiasi copertina
+function bestN(e) {
+  const ns = nums(e);
+  const pick = [...ns].reverse();
+  return pick.find((n) => has(e, n) && coverOf(e, n)) || ns.find((n) => coverOf(e, n)) || pick.find((n) => has(e, n)) || ns[0];
+}
+function seriesCovers(o, k = 3) {
+  const out = [];
+  for (const e of eds(o.id)) {
+    const ns = nums(e).filter((n) => coverOf(e, n));
+    const owned = ns.filter((n) => has(e, n)).reverse();
+    for (const n of owned.length ? owned : ns) { out.push([e, n]); break; }
+    if (out.length >= k) break;
+  }
+  if (out.length < k) for (const e of eds(o.id)) for (const n of nums(e).filter((n) => coverOf(e, n) && has(e, n)).reverse()) {
+    if (out.length >= k) break;
+    if (!out.some(([x, m]) => x.id === e.id && m === n)) out.push([e, n]);
+  }
+  return out;
+}
+const progOp = (o) => { let own = 0, tot = 0; for (const e of eds(o.id)) { if (e.tipo === 'mondo') continue; const p = prog(e); own += p.own; tot += p.tot; } return { own, tot }; };
+const progHtml = (p) => `<span class="prog"><span class="bar"><i style="width:${pct(p)}%"></i></span>${p.own}/${p.tot}</span>`;
+
 function render() {
   if (!loaded) return;
   index();
-  let tot = 0;
-  for (const e of Object.values(S.ed)) for (const n of nums(e)) if (has(e, n)) tot++;
-  $('#ct').textContent = tot + ' volumi · ' + Object.keys(S.opere).length + ' serie';
-  $('#search').hidden = !(UI.tab === 'libreria' && !UI.op);
-  $('#view').innerHTML = UI.tab === 'mancanti' ? vMiss() : UI.tab === 'statistiche' ? vStat() : UI.tab === 'altro' ? vAltro()
-    : UI.ed && S.ed[UI.ed] ? vEd() : UI.op && S.opere[UI.op] ? vOp() : vHome(tot);
+  $('#search').hidden = !(UI.tab === 'libreria' && !UI.op && UI.find);
+  $('#findBtn').hidden = !(UI.tab === 'libreria' && !UI.op);
+  $('#findBtn').setAttribute('aria-pressed', UI.find ? 'true' : 'false');
+  $('#view').innerHTML = UI.tab === 'mancanti' ? vMiss() : UI.tab === 'statistiche' ? vStat() : UI.tab === 'wishlist' ? vWish() : UI.tab === 'impostazioni' ? vSet()
+    : UI.ed && S.ed[UI.ed] ? vEd() : UI.op && S.opere[UI.op] ? vOp() : vHome();
   for (const a of document.querySelectorAll('nav a')) a.setAttribute('aria-current', a.getAttribute('href') === '#' + UI.tab ? 'page' : 'false');
 }
 
-function vHome(tot) {
-  let sp = '';
-  for (const o of opsSorted()) for (const e of eds(o.id)) for (const n of nums(e)) if (has(e, n)) sp += `<i style="background:${hex(e.colore)}"></i>`;
+function vHome() {
+  let tot = 0, ur = 0;
+  for (const e of Object.values(S.ed)) for (const n of nums(e)) if (has(e, n)) { tot++; if (!at(e, n).some((c) => c.own && c.letto)) ur++; }
   const q = UI.q.trim().toLowerCase();
   const ops = opsSorted().filter((o) => !q || (o.nome + ' ' + (o.autore || '')).toLowerCase().includes(q));
   const card = (o) => {
-    const es = eds(o.id);
-    const rows = es.filter((e) => e.tipo !== 'mondo' && nums(e).length).slice(0, 4);
-    return `<button class="op" data-a="op" data-id="${esc(o.id)}"><span class="opbar" style="background:${hex(es[0]?.colore || '#d62d1e')}"></span><span class="opb"><h3>${esc(o.nome)}</h3><span class="mut">${esc(o.autore || '')}</span><span class="rows">${rows.map((e) => { const p = prog(e); return `<span class="row"><span>${esc(e.nome)}</span><span class="bar"><i style="width:${pct(p)}%;background:${hex(e.colore)}"></i></span><b>${p.own}/${p.tot}</b></span>`; }).join('')}${es.length > rows.length ? `<span class="small">+ ${es.length - rows.length} altre edizioni</span>` : ''}</span></span></button>`;
+    const cs = seriesCovers(o), p = progOp(o), ne = eds(o.id).length;
+    return `<button class="sc" data-a="op" data-id="${esc(o.id)}"><span class="fan">${cs.length ? cs.map(([e, n]) => coverHtml(e, n)).join('') : blankCover(o.nome)}</span><span><h3>${esc(o.nome)}</h3><span class="mut">${ne} ${ne === 1 ? 'edizione' : 'edizioni'}${o.autore ? ' · ' + esc(o.autore) : ''}</span></span>${progHtml(p)}</button>`;
   };
-  return `<section class="hero"><div class="wrap"><p class="k">La tua libreria</p><h2>${tot} volumi</h2><p>${Object.keys(S.opere).length} serie · ${Object.keys(S.ed).length} edizioni</p><div class="shelf" aria-label="Scaffale dei volumi che possiedi">${sp || '<span>Lo scaffale è vuoto: apri una serie e segna i volumi che hai, oppure scansiona un codice a barre.</span>'}</div></div></section>
-  <section class="wrap">${ops.length ? `<div class="ops">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="btn pri" data-a="new-op">+ Nuova serie</button></section>`;
+  return `<div class="stats"><div><b>${tot}</b>volumi</div><div><b>${Object.keys(S.opere).length}</b>serie</div><div><b>${ur}</b>da leggere</div></div>
+  <section class="wrap">${ops.length ? `<div class="ops">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="add" data-a="new-op">+ Nuova serie</button></section>`;
 }
 
 function vOp() {
-  const o = S.opere[UI.op];
-  const es = eds(o.id);
-  let h = `<div class="wrap"><button class="back" data-a="back">‹ Libreria</button><div class="ophead"><h2>${esc(o.nome)}</h2><p class="mut">${esc(o.autore || '')}</p>${o.jp ? `<p class="jp">In Giappone: <b>${esc(o.jp)} volumi</b>${o.jpStato ? ' · ' + esc(o.jpStato) : ''}</p>` : ''}${o.note ? `<p class="mut">${esc(o.note)}</p>` : ''}<div class="acts"><button class="btn pri" data-a="new-ed">+ Edizione</button><button class="btn" data-a="edit-op">Modifica serie</button></div></div>`;
+  const o = S.opere[UI.op], es = eds(o.id), cs = seriesCovers(o, 1);
+  const bg = cs.length ? coverOf(cs[0][0], cs[0][1]) : '';
+  let h = `<section class="hero">${bg ? `<div class="bgi" style="background-image:url('${esc(bg)}')"></div>` : ''}<div class="wrap"><button class="back" data-a="back">${ICON.back}Libreria</button>
+  <div class="hgrid">${cs.length ? coverHtml(cs[0][0], cs[0][1]) : blankCover(o.nome)}<div><h2>${esc(o.nome)}</h2><p>${esc(o.autore || '')}</p>${o.jp ? `<p>In Giappone ${esc(o.jp)} volumi${o.jpStato ? ' · ' + esc(o.jpStato) : ''}</p>` : ''}</div></div>
+  ${o.note ? `<p class="small" style="margin-top:12px">${esc(o.note)}</p>` : ''}<div class="acts"><button class="btn pri" data-a="new-ed">+ Edizione</button><button class="btn" data-a="edit-op">Modifica serie</button></div></div></section><div class="wrap">`;
   for (const t of TORD) {
     const g = es.filter((e) => e.tipo === t);
-    if (g.length) h += `<h3 class="sec">${TIPI[t]}</h3><div class="eds">${g.map(edCard).join('')}</div>`;
+    if (g.length) h += `<h3 class="sec">${TIPI[t]}</h3><div class="eds">${g.map(edRow).join('')}</div>`;
   }
   if (!es.length) h += '<p class="empty">Nessuna edizione: aggiungi la prima con «+ Edizione».</p>';
   return h + '</div>';
 }
-function edCard(e) {
-  const p = prog(e), c = hex(e.colore);
-  return `<button class="edc" data-a="ed" data-id="${esc(e.id)}"><span class="spine" style="background:${c};color:${inkOn(c)}">${p.own}</span><span class="edb"><b>${esc(e.nome)}</b><span class="small">${esc([e.editore, e.lingua].filter(Boolean).join(' · '))}</span><span class="bar"><i style="width:${pct(p)}%;background:${c}"></i></span><span class="small">${p.own} su ${p.tot} ${e.tipo === 'mondo' ? 'lingue' : 'volumi'}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}${e.verifica ? ' · <em>da verificare</em>' : ''}</span></span></button>`;
+function edRow(e) {
+  const p = prog(e), n = bestN(e);
+  return `<button class="er" data-a="ed" data-id="${esc(e.id)}">${n ? coverHtml(e, n) : blankCover('')}<span class="tx"><b>${esc(e.nome)}</b><span class="small">${esc([e.editore, e.lingua].filter(Boolean).join(' · '))}${e.verifica ? ' · <em>da verificare</em>' : ''}</span>${progHtml(p)}</span>${ICON.chev}</button>`;
 }
 
 function vEd() {
-  const e = S.ed[UI.ed], o = S.opere[e.opera] || { nome: 'Serie' }, p = prog(e), c = hex(e.colore), k = inkOn(c), it = isItems(e);
+  const e = S.ed[UI.ed], o = S.opere[e.opera] || { nome: 'Serie' }, p = prog(e), it = isItems(e);
   const unit = e.tipo === 'mondo' ? 'lingue' : it ? 'volumi' : 'usciti';
-  let h = `<section class="edhero" style="background:${c};color:${k}"><div class="wrap"><button class="back" data-a="back" style="color:inherit">‹ ${esc(o.nome)}</button><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><p class="big">Ne hai <b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</p>${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div></section>
-  <div class="wrap"><div class="tools">${it ? `<button class="btn pri" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : 'Volume'}</button>` : '<button class="btn pri" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button>${nums(e).length ? '<button class="btn" data-a="autocv">Cerca copertine</button>' : ''}<span class="sp"></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button><button class="btn" data-a="lay">${UI.lay === 'list' ? 'Vista griglia' : 'Vista lista'}</button></div>
-  ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
   const ns = nums(e);
+  let h = `<div class="wrap"><button class="back" data-a="back">${ICON.back}${esc(o.nome)}</button>
+  <div class="ehead"><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><div class="big"><b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</div>${progHtml(p)}${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div>
+  <div class="tools"><span class="seg"><button data-a="lay" data-v="grid" aria-pressed="${UI.lay !== 'list'}" aria-label="Griglia">${ICON.grid}</button><button data-a="lay" data-v="list" aria-pressed="${UI.lay === 'list'}" aria-label="Lista">${ICON.list}</button></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button>${ns.length ? '<button class="btn" data-a="autocv">Copertine</button>' : ''}${it ? `<button class="btn" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : 'Volume'}</button>` : '<button class="btn" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button></div>
+  ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
   if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
   else h += UI.lay === 'list' ? `<div class="list">${ns.map((n) => row(e, n)).join('')}</div>` : `<div class="grid">${ns.map((n) => tile(e, n)).join('')}</div>`;
   return h + '</div>';
 }
-function tile(e, n) {
-  const cs = at(e, n), own = cs.some((x) => x.own), w = !own && cs.some((x) => x.wish), ph = coverOf(e, n), it = itemOf(e, n), c = hex(e.colore);
-  const ex = (e.extra || []).some((x) => +x.n === n) || cs.some((x) => x.own && x.v !== 'Regolare');
+function tile(e, n, act = 'vol') {
+  const cs = at(e, n), own = cs.some((x) => x.own), w = !own && cs.some((x) => x.wish), it = itemOf(e, n);
+  const variant = cs.some((x) => x.own && x.v !== 'Regolare');
   const unread = own && !cs.some((x) => x.own && x.letto);
-  return `<button class="cv${own ? ' own' : ''}${w ? ' wish' : ''}${ph ? ' hasimg' : ''}" data-a="vol" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' : w ? ', nella wishlist' : ', mancante'))}" style="--c:${c};--k:${inkOn(c)}">${ph ? `<img src="${esc(ph)}" alt="" loading="lazy">` : `<span class="${it ? 't' : 'n'}">${esc(it ? it.t : n)}</span>`}${ex ? '<i class="dot"></i>' : ''}${w ? '<i class="star">★</i>' : ''}${unread ? '<i class="ul"></i>' : ''}</button>`;
+  return `<button class="cv${own ? '' : ' off'}" data-a="${act}" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' : w ? ', nella wishlist' : ', mancante'))}">${coverHtml(e, n, variant ? 'VAR' : '')}<span class="num">${unread ? '<i title="Da leggere"></i>' : ''}${esc(it ? it.t : n)}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
 }
 function row(e, n) {
   const all = at(e, n), cs = all.filter((x) => x.own), own = cs.length > 0, w = !own && all.some((x) => x.wish), it = itemOf(e, n), spent = cs.reduce((s, x) => s + (+x.prezzo || 0), 0);
-  return `<button class="lr${own ? ' own' : ''}" data-a="vol" data-n="${n}"><span class="ck">${own ? '✓' : ''}</span><span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v).join(', ')) : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${own ? (cs.some((x) => x.letto) ? 'Letto' : 'Da leggere') : ''}${spent ? '<br>' + eur(spent) : ''}</span></button>`;
+  return `<button class="lr${own ? ' on' : ' off'}" data-a="vol" data-id="${esc(e.id)}" data-n="${n}">${coverHtml(e, n)}<span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v).join(', ')) + (cs.some((x) => x.letto) ? ' · letto' : ' · da leggere') : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${spent ? eur(spent) : ''}</span><span class="ck">${own ? ICON.check : ''}</span></button>`;
 }
 
 function ranges(a) { const r = []; for (let i = 0; i < a.length; i++) { const s = a[i]; let e = s; while (a[i + 1] === e + 1) e = a[++i]; r.push(s === e ? '' + s : s + '–' + e); } return r.join(', '); }
 function vMiss() {
-  const wl = []; let body = '';
+  let body = '';
   for (const o of opsSorted()) {
     let blk = '';
     for (const e of eds(o.id)) {
       const ns = nums(e).filter((n) => !has(e, n));
       if (!ns.length) continue;
-      for (const n of ns) if (wants(e, n)) wl.push({ o, e, n });
       const lab = isItems(e) ? ns.map((n) => label(e, n)).join(', ') : ranges(ns);
-      blk += `<button class="mrow" data-a="goed" data-id="${esc(e.id)}"><span class="sw" style="background:${hex(e.colore)}"></span><span><b>${esc(e.nome)}</b> <span class="mut">· ${ns.length} mancanti</span><br><span class="rg">${esc(lab)}</span></span></button>`;
+      const n0 = bestN(e);
+      blk += `<button class="mrow" data-a="goed" data-id="${esc(e.id)}">${n0 ? coverHtml(e, n0) : blankCover('')}<span class="tx" style="flex:1"><b>${esc(e.nome)}</b> <span class="small">· ${ns.length} mancanti</span><br><span class="rg">${esc(lab)}</span></span>${ICON.chev}</button>`;
     }
     if (blk) body += `<h3 class="sec">${esc(o.nome)}</h3>${blk}`;
   }
-  return `<div class="wrap"><h2 class="pt">Mancanti e wishlist</h2>${wl.length ? `<h3 class="sec">Nella tua wishlist</h3><div class="chips">${wl.map((x) => `<button class="chip" data-a="goed" data-id="${esc(x.e.id)}">${esc(x.o.nome + ' · ' + x.e.nome + ' · ' + label(x.e, x.n))}</button>`).join('')}</div>` : '<p class="mut">La wishlist è vuota: dentro un volume mancante scegli «Lo voglio».</p>'}${body || '<p class="empty">Non ti manca niente. Complimenti!</p>'}</div>`;
+  return `<div class="wrap"><h2 class="pt">Mancanti</h2>${body || '<p class="empty">Non ti manca niente. Complimenti!</p>'}</div>`;
+}
+function vWish() {
+  const wl = [];
+  for (const o of opsSorted()) for (const e of eds(o.id)) for (const n of nums(e)) if (wants(e, n)) wl.push([e, n]);
+  return `<div class="wrap"><h2 class="pt">Wishlist</h2><p class="small">${wl.length ? wl.length + (wl.length === 1 ? ' volume che vuoi' : ' volumi che vuoi') + '. Tieni premuto per vederli grandi, tocca per aprirli.' : 'È vuota: apri un volume che ti manca e scegli «Lo voglio».'}</p><div class="wgrid" style="margin-top:12px">${wl.map(([e, n]) => tile(e, n, 'goed')).join('')}</div></div>`;
 }
 
 function vStat() {
   let vol = 0, cop = 0, sp = 0, rd = 0, ur = 0;
   const yr = {}, per = [];
-  for (const o of opsSorted()) { let ow = 0, tt = 0; for (const e of eds(o.id)) { const p = prog(e); ow += p.own; tt += p.tot; } vol += ow; per.push({ o, ow, tt }); }
+  for (const o of opsSorted()) { const p = progOp(o); vol += p.own; per.push({ o, ...p }); }
   for (const c of Object.values(S.copie)) if (c.own) { cop++; const pr = +c.prezzo || 0; sp += pr; c.letto ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
   const ys = Object.keys(yr).sort(), mx = Math.max(1, ...Object.values(yr));
-  return `<div class="wrap"><h2 class="pt">Statistiche</h2><div class="figs"><div class="fig a"><b>${vol}</b>volumi posseduti</div><div class="fig"><b>${cop}</b>copie, variant comprese</div><div class="fig"><b>${eur(sp)}</b>spesa registrata</div><div class="fig"><b>${ur}</b>da leggere · ${rd} letti</div></div>
-  <h3 class="sec">Completamento per serie</h3>${per.map((x) => { const p = x.tt ? Math.round((x.ow / x.tt) * 100) : 0; return `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${p}%;background:var(--acc)"></i></span><b>${p}%</b></div>`; }).join('') || '<p class="mut">Nessuna serie.</p>'}
-  <h3 class="sec">Spesa per anno</h3>${ys.length ? ys.map((y) => `<div class="br"><span>${esc(y)}</span><span class="bar"><i style="width:${(yr[y] / mx) * 100}%;background:var(--ink)"></i></span><b>${eur(yr[y])}</b></div>`).join('') : "<p class=\"mut\">Inserisci prezzo e data d'acquisto nei volumi per vedere la spesa.</p>"}</div>`;
+  return `<div class="wrap"><h2 class="pt">Statistiche</h2><div class="figs"><div class="fig"><b>${vol}</b>volumi</div><div class="fig"><b>${cop}</b>copie, variant comprese</div><div class="fig"><b>${eur(sp)}</b>spesa registrata</div><div class="fig"><b>${ur}</b>da leggere · ${rd} letti</div></div>
+  <h3 class="sec">Completamento</h3><div class="card">${per.map((x) => `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${pct(x)}%"></i></span><b>${pct(x)}%</b></div>`).join('') || '<p>Nessuna serie.</p>'}</div>
+  <h3 class="sec">Spesa per anno</h3><div class="card">${ys.length ? ys.map((y) => `<div class="br"><span>${esc(y)}</span><span class="bar"><i style="width:${(yr[y] / mx) * 100}%;background:var(--ink)"></i></span><b>${eur(yr[y])}</b></div>`).join('') : "<p>Inserisci prezzo e data d'acquisto nei volumi per vedere la spesa.</p>"}</div></div>`;
 }
 
-function vAltro() {
-  return `<div class="wrap"><h2 class="pt">Altro</h2>
-  <h3 class="sec">Backup ed export</h3><p class="mut">Il backup contiene serie, edizioni, copie e copertine e serve per ripristinare tutto. Il file per Excel ha una riga per ogni copia posseduta o desiderata.</p>
-  <div class="acts"><a class="btn pri" href="/api/backup" download>Scarica backup</a><button class="btn" data-a="xcsv">Esporta per Excel</button><label class="btn">Ripristina backup<input type="file" accept=".json,application/json" id="imp" hidden></label></div>
-  <h3 class="sec">Account</h3><p class="mut">${esc(ME?.email || '')}</p><div class="acts"><button class="btn" data-a="pw">Cambia password</button><button class="btn" data-a="logout">Esci</button></div>
-  <h3 class="sec">Novità</h3><div class="news">${CHANGELOG.map((c) => `<h4>${esc(c.version)} · ${esc(c.title)} <span class="small">${esc(c.date.split('-').reverse().join('/'))}</span></h4>${c.groups.map(([g, l]) => `<p class="small"><b>${esc(g)}</b></p><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('')}`).join('')}</div>
-  <p class="small">Copertine e totali delle edizioni italiane: AnimeClick.it. Dati dei libri dal codice a barre: Open Library e Google Books.</p></div>`;
+const SET_IC = {
+  account: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.5 3.7-5 7-5s6 1.5 7 5"/></svg>',
+  backup: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/></svg>',
+  excel: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/></svg>',
+  restore: '<svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4 4v4h4"/></svg>',
+  news: '<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg>',
+};
+function vSet() {
+  const row = (ic, t, sub, attrs) => `<button ${attrs}><span class="ic">${SET_IC[ic]}</span><span class="tx"><b>${t}</b><span>${sub}</span></span>${ICON.chev}</button>`;
+  return `<div class="wrap"><h2 class="pt">Impostazioni</h2>
+  <h3 class="sec">Account</h3><div class="setl">${row('account', 'Il mio account', esc(ME?.email || ''), 'data-a="account"')}</div>
+  <h3 class="sec">Dati</h3><div class="setl"><a href="/api/backup" download><span class="ic">${SET_IC.backup}</span><span class="tx"><b>Scarica backup</b><span>Serie, edizioni, copie e copertine</span></span>${ICON.chev}</a>${row('excel', 'Esporta per Excel', 'Una riga per ogni copia posseduta o desiderata', 'data-a="xcsv"')}<label><span class="ic">${SET_IC.restore}</span><span class="tx"><b>Ripristina backup</b><span>Sostituisce la libreria con quella del file</span></span>${ICON.chev}<input type="file" accept=".json,application/json" id="imp" hidden></label></div>
+  <h3 class="sec">App</h3><div class="setl">${row('news', 'Novità', 'Versione ' + APP_VERSION + ' · cosa è cambiato', 'data-a="news"')}</div>
+  <p class="small foot">MyManga ${APP_VERSION}<br>Copertine e totali delle edizioni italiane: AnimeClick.it · Dati dal codice a barre: Open Library e Google Books</p></div>`;
 }
+function showNews() {
+  UI.sh = { k: 'news' };
+  openSheet('Novità', `<div class="news">${CHANGELOG.map((c) => `<h4>Versione ${esc(c.version)} · ${esc(c.title)}</h4><p class="small">${esc(c.date.split('-').reverse().join('/'))}</p><ul>${c.groups.flatMap(([, l]) => l).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('')}</div>`);
+}
+function showAccount() {
+  UI.sh = { k: 'account' };
+  openSheet('Il mio account', `<p class="mut">${esc(ME?.first_name || '')} · ${esc(ME?.email || '')}</p><div class="menu"><button data-a="pw">Cambia password</button><button class="danger" data-a="logout">Esci</button></div>`);
+}
+
+// ---------- anteprima: tenendo premuto su una copertina ----------
+function peek(e, n) {
+  const o = S.opere[e.opera] || {}, own = has(e, n), it = itemOf(e, n);
+  const cs = at(e, n).filter((c) => c.own);
+  const p = $('#peek');
+  p.className = own ? '' : 'off';
+  p.innerHTML = `${coverHtml(e, n)}<div class="cap"><h3>${esc(o.nome || '')}</h3><p>${esc(e.nome)} · ${esc(it ? it.t : 'Volume ' + n)}</p><p>${own ? 'Ce l\'hai' + (cs.some((c) => c.letto) ? ' · letto' : ' · da leggere') + (cs.length > 1 ? ' · ' + cs.length + ' versioni' : '') : wants(e, n) ? 'Nella wishlist' : 'Non ce l\'hai'}</p></div>`;
+  p.hidden = false;
+  try { navigator.vibrate?.(12); } catch {}
+}
+let press = null, pressFired = false;
+document.addEventListener('pointerdown', (ev) => {
+  const t = ev.target.closest('.cv[data-n]');
+  if (!t || !S.ed[t.dataset.id]) return;
+  press = { x: ev.clientX, y: ev.clientY, timer: setTimeout(() => { pressFired = true; peek(S.ed[t.dataset.id], +t.dataset.n); }, 420) };
+});
+document.addEventListener('pointermove', (ev) => { if (press && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 10) { clearTimeout(press.timer); press = null; } });
+const endPress = () => { if (press) { clearTimeout(press.timer); press = null; } };
+document.addEventListener('pointerup', endPress);
+document.addEventListener('pointercancel', endPress);
+document.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.cv')) ev.preventDefault(); });
+// dopo l'anteprima il dito si alza: quel tocco non deve aprire il volume
+document.addEventListener('click', (ev) => { if (pressFired) { pressFired = false; ev.stopPropagation(); ev.preventDefault(); } }, true);
+$('#peek').addEventListener('click', () => { $('#peek').hidden = true; });
 
 // ======================= accesso =======================
 let ME = null;
@@ -244,6 +339,7 @@ async function boot() {
     ME = user;
     await load();
     for (const id of ['#top', '#nav']) $(id).hidden = false;
+    $('#ver').textContent = APP_VERSION;
     fromHash();
   } catch (e) {
     if (!$('.auth')) $('#view').innerHTML = `<p class="wrap load">Non riesco a caricare la libreria: ${esc(e.message)}. <button class="btn" data-a="retry">Riprova</button></p>`;
@@ -268,13 +364,13 @@ function drawVol() {
   if (!e || !UI.sh) { closeSheet(); return; }
   index();
   const n = UI.sh.n, it = itemOf(e, n), cv = coverOf(e, n);
-  let h = `<div class="ver"><b>Copertina</b><div class="ph">${cv ? `<img src="${esc(cv)}" alt="Copertina" style="${has(e, n) ? '' : 'filter:grayscale(1);opacity:.6'}">` : ''}<button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</div><p class="small">In grigio finché non ce l'hai, a colori quando la segni come posseduta.</p></div>`;
+  let h = `<div class="ver"><div class="ph2"><span class="${has(e, n) ? '' : 'off'}">${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">In grigio finché non ce l'hai, a colori quando la segni come posseduta.</p></div>`;
   if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div></div>`;
   for (const v of versions(e, n)) {
     const c = S.copie[cid(e.id, n, v)] || {};
     const known = v === 'Regolare' || (e.extra || []).some((x) => +x.n === n && x.v === v);
     h += `<section class="ver" data-v="${esc(v)}"><div class="vh"><b>${esc(v === 'Regolare' ? 'Versione regolare' : v)}</b><label class="ck2"><input type="checkbox" data-f="own" ${c.own ? 'checked' : ''}> Ce l'ho</label>${c.own ? `<label class="ck2"><input type="checkbox" data-f="letto" ${c.letto ? 'checked' : ''}> Letto</label>` : `<label class="ck2"><input type="checkbox" data-f="wish" ${c.wish ? 'checked' : ''}> Lo voglio</label>`}</div>
-    ${c.own ? `<div class="fl"><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
+    ${c.own ? `<div class="fl"><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
   }
   h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
   if (it) h += `<button class="btn danger" data-a="delitem">${UI.del ? 'Tocca di nuovo per eliminare' : "Elimina dall'elenco"}</button>`;
@@ -558,7 +654,7 @@ function downloadText(name, text, type) {
 // ======================= eventi =======================
 function fromHash() {
   const h = location.hash.slice(1);
-  UI.tab = ['libreria', 'mancanti', 'statistiche', 'altro'].includes(h) ? h : 'libreria';
+  UI.tab = ['libreria', 'mancanti', 'wishlist', 'statistiche', 'impostazioni'].includes(h) ? h : 'libreria';
   render();
 }
 addEventListener('hashchange', () => { fromHash(); scrollTo(0, 0); });
@@ -576,12 +672,14 @@ document.addEventListener('click', async (ev) => {
     case 'retry': boot(); break;
     case 'op': UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); break;
     case 'ed': UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
-    case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); break; }
+    case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); if (b.dataset.n) { UI.sh = { k: 'vol', n: +b.dataset.n }; drawVol(); } break; }
     case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); scrollTo(0, 0); break;
-    case 'lay': UI.lay = UI.lay === 'list' ? 'grid' : 'list'; ls.set('lay', UI.lay); render(); break;
+    case 'lay': UI.lay = b.dataset.v === 'list' ? 'list' : 'grid'; ls.set('lay', UI.lay); render(); break;
+    case 'find': UI.find = !UI.find; if (!UI.find) UI.q = ''; $('#q').value = UI.q; render(); if (UI.find) $('#q').focus(); break;
     case 'rap': UI.rap = !UI.rap; render(); break;
     case 'vol': {
       const n = +b.dataset.n;
+      if (b.dataset.id && b.dataset.id !== UI.ed) break;
       if (UI.rap) { const c = S.copie[cid(e.id, n, 'Regolare')]; setCopy(e, n, 'Regolare', { own: !(c && c.own) }); }
       else { UI.sh = { k: 'vol', n }; UI.del = false; drawVol(); }
       break;
@@ -639,6 +737,8 @@ document.addEventListener('click', async (ev) => {
       break;
     }
     case 'pw': formPw(); break;
+    case 'news': showNews(); break;
+    case 'account': showAccount(); break;
     case 'logout': try { await api('POST', '/api/logout'); } catch {} location.hash = ''; showAuth(false); break;
   }
 });

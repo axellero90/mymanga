@@ -5,24 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>MyManga</title>
   <meta name="description" content="La libreria dei miei manga: edizioni, volumi, variant e copertine">
-  <meta name="theme-color" content="#151515">
+  <meta name="theme-color" content="#f4f4f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
   <meta name="robots" content="noindex, nofollow">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="MyManga">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="format-detection" content="telephone=no">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="icon" href="/icons/favicon-64.png" type="image/png">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <header class="top" id="top" hidden><h1>My<span>Manga</span></h1><p class="ct" id="ct"></p><button class="btn pri scan" data-a="scan" aria-label="Scansiona un codice a barre">Scansiona</button></header>
-  <p id="note" role="status"></p>
+  <header class="top" id="top" hidden><h1>My<span>Manga</span></h1><button class="ver" id="ver" data-a="news" aria-label="Novità della versione"></button><span class="sp"></span><button class="ib" data-a="find" aria-label="Cerca una serie" id="findBtn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></button><a class="ib" href="#impostazioni" aria-label="Impostazioni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a></header>
   <div id="search" hidden><input type="search" id="q" placeholder="Cerca una serie o un autore" aria-label="Cerca una serie o un autore"></div>
   <main id="view"><p class="wrap load">Caricamento…</p></main>
-  <nav id="nav" aria-label="Sezioni" hidden><a href="#libreria">Libreria</a><a href="#mancanti">Mancanti</a><a href="#statistiche">Statistiche</a><a href="#altro">Altro</a></nav>
+  <nav id="nav" aria-label="Sezioni" hidden>
+    <a href="#libreria"><svg viewBox="0 0 24 24"><path d="M4 4.5h4v15H4zM10 4.5h4v15h-4zM16.2 5.6l3.4.9-3.6 13.3-3.4-.9"/></svg>Libreria</a>
+    <a href="#mancanti"><svg viewBox="0 0 24 24"><path d="M6.5 3.5h11v17l-5.5-3.8-5.5 3.8z"/></svg>Mancanti</a>
+    <button class="scan" data-a="scan" aria-label="Scansiona un codice a barre"><svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 8v8M11 8v8M14 8v8M17 8v8"/></svg></button>
+    <a href="#statistiche"><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V5M19 20v-11"/></svg>Statistiche</a>
+    <a href="#wishlist"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Wishlist</a>
+  </nav>
+  <p id="note" role="status"></p>
+  <div id="peek" hidden></div>
   <div id="sheet" hidden><div class="shc" role="dialog" aria-modal="true" aria-labelledby="shT"><div class="shh"><h3 id="shT"></h3><button class="x" data-a="close" aria-label="Chiudi">×</button></div><div id="shB"></div></div></div>
   <script type="module" src="/app.js"></script>
 </body>
