@@ -218,6 +218,12 @@ await step('Data Book: copertina dalla pagina del volume su AnimeClick', async (
   assert.ok(calls().some((u) => u.includes('One%20Piece%20Blue%20Deep-edizione-1996670.jpg')));
 });
 
+await step('Film: copertina di un volume speciale cercata per titolo su AnimeClick', async () => {
+  ok(await me('PUT', '/api/doc/edizioni/op-film', { opera: 'one-piece', nome: 'Film', tipo: 'speciale', items: [{ n: 1, t: 'Il Film: Stampede - Anime Comics 1' }, { n: 2, t: 'Film: Red - Anime Comics 1' }] }));
+  assert.ok(ok(await me('POST', '/api/cover/op-film_1/ac', {})).cover);
+  assert.equal(ok(await me('POST', '/api/cover/op-film_2/ac', {})).cover, null);
+});
+
 await step('backup: scarica, ripristina (anche il formato della prima versione) e torna uguale', async () => {
   const before = await all();
   const bk = await me('GET', '/api/backup');

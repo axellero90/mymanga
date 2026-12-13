@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.6.3', date: '2026-12-13', title: 'Fumetti dei film',
+    groups: [
+      ['One Piece', [
+        'Aggiunti nella sezione «Film» gli Anime Comics di Strong World, Stampede e Red (2 volumi ciascuno), come non posseduti.',
+        '«Copertine» cerca su AnimeClick anche i volumi speciali per titolo: le copertine dei film arrivano da lì.',
+      ]],
+    ],
+  },
+  {
     version: '1.6.2', date: '2026-12-13', title: 'Data Book',
     groups: [
       ['One Piece', [
@@ -698,7 +707,7 @@ async function runAuto(onlyGoogle) {
     if (UI.sh !== job || job.stop) break;
     const id = e.id + '_' + n;
     let got = null;
-    if (useAc || itemOf(e, n)?.acId) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {})).cover; if (got) fa++; } catch {} }
+    if (useAc || itemOf(e, n)?.acId || (itemOf(e, n) && S.opere[e.opera]?.animeclick)) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {})).cover; if (got) fa++; } catch {} }
     if (!got) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/auto`, {})).cover; if (got) fg++; } catch {} }
     if (got) { S.cover[id] = got; render(); }
     done++;

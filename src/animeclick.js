@@ -100,7 +100,8 @@ export async function cover(ctx) {
   if (!row) throw notFound('Edizione non trovata');
   const ed = JSON.parse(row.data);
   const item = ['speciale', 'mondo', 'variant'].includes(ed.tipo) ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
-  if (!ed.ac && !item?.acId) throw bad("Collega prima l'edizione a quella di AnimeClick");
+  // gli elementi delle edizioni a elenco si cercano per titolo anche senza collegare l'edizione
+  if (!ed.ac && !item) throw bad("Collega prima l'edizione a quella di AnimeClick");
   const { rows } = await loadRows(ctx, row.opera);
   let cands;
   if (item?.acId) {
