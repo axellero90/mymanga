@@ -1,7 +1,19 @@
+import { scanDialog } from '/scan.js';
+
 // MyManga — interfaccia (JavaScript senza dipendenze; il lettore di codici a barre di riserva arriva da jsDelivr solo se serve)
 
 // ======================= versioni =======================
 const CHANGELOG = [
+  {
+    version: '1.5', date: '2026-12-13', title: 'Foto delle copertine ritagliate',
+    groups: [
+      ['Copertine', [
+        'Quando scatti una foto per una copertina, l\'app trova da sola i bordi del volume, raddrizza la prospettiva e ritaglia (come in Contabilità SenzaPalco).',
+        'Puoi spostare i 4 angoli col dito, con la lente d\'ingrandimento; oppure usare la foto intera.',
+        'Le copertine si salvano in alta risoluzione (fino a 1400 pixel) e si vedono nitide anche ingrandite.',
+      ]],
+    ],
+  },
   {
     version: '1.4.3', date: '2026-12-13', title: 'Scansione delle variant',
     groups: [
@@ -806,10 +818,10 @@ function formPw() {
 }
 
 const num = (v) => (v === '' || v == null ? null : Math.max(0, Math.round(+v)) || 0);
-function shrink(file) {
+function shrink(file, max = 1400, q = 0.88) {
   return new Promise((ok, ko) => {
     const u = URL.createObjectURL(file), im = new Image();
-    im.onload = () => { const s = Math.min(1, 480 / Math.max(im.width, im.height)); const cv = document.createElement('canvas'); cv.width = Math.round(im.width * s); cv.height = Math.round(im.height * s); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg', 0.75)); };
+    im.onload = () => { const s = Math.min(1, max / Math.max(im.width, im.height)); const cv = document.createElement('canvas'); cv.width = Math.round(im.width * s); cv.height = Math.round(im.height * s); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg', q)); };
     im.onerror = () => { URL.revokeObjectURL(u); ko(); };
     im.src = u;
   });
@@ -975,8 +987,12 @@ document.addEventListener('change', async (ev) => {
     const file = t.files && t.files[0];
     if (!file) return;
     const id = e.id + '_' + n;
-    note('Salvo la foto…');
-    try { const d = await shrink(file); const r = await api('PUT', `/api/cover/${encodeURIComponent(id)}`, { data: d }); S.cover[id] = r.cover; note(''); render(); drawVol(); }
+    let cut;
+    try { cut = await scanDialog(file, { title: 'Ritaglia la copertina', found: 'Ho trovato la copertina: sposta gli angoli se serve', manual: 'Sposta i 4 angoli sugli angoli della copertina', enhance: false, maxSide: 1400, quality: 0.9, name: 'copertina', maxSrc: 3400 }); }
+    catch (err) { note(err?.message || 'Non riesco a leggere questa immagine.'); return; }
+    if (!cut) return;
+    note('Salvo la copertina…');
+    try { const d = await shrink(cut); const r = await api('PUT', `/api/cover/${encodeURIComponent(id)}`, { data: d }); S.cover[id] = r.cover; note(''); render(); drawVol(); }
     catch (err) { note(err?.message || 'Non riesco a leggere questa immagine.'); }
     return;
   }
