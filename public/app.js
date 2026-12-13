@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.1', date: '2026-12-13', title: 'Copertine degli spin-off',
+    groups: [
+      ['Correzioni', [
+        'Inseriti i codici italiani di One Piece Party, Chopperman, Episode A e Campus: premi «Copertine» e arrivano quelle giuste.',
+        'Tolte le copertine sbagliate trovate prima (Party mostrava l\'edizione tedesca). Le tue foto restano.',
+      ]],
+    ],
+  },
+  {
     version: '1.7', date: '2026-12-13', title: 'Tutto One Piece',
     groups: [
       ['One Piece (in grigio, da segnare)', [
