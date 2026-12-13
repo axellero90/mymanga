@@ -186,6 +186,12 @@ await step('variant: elenco da AnimeClick e copertina di ogni variant', async ()
   assert.ok(r.cover);
   assert.ok(calls().some((u) => u.includes('5114')));
   ok(await me('PUT', '/api/doc/copie/op-var_2_regolare', { ed: 'op-var', opera: 'one-piece', n: 2, v: 'Regolare', own: true }));
+  // spostare l'elemento in un'altra edizione porta con sé la copertina
+  const m = ok(await me('POST', '/api/cover/op-var_2/move', { to: 'op-spinoff_1' }));
+  assert.equal(m.cover.id, 'op-spinoff_1');
+  const cv = (await all()).covers;
+  assert.ok(cv.find((c) => c.id === 'op-spinoff_1') && !cv.find((c) => c.id === 'op-var_2'));
+  assert.equal((await me('POST', '/api/cover/op-var_2/move', { to: '../x' })).status, 400);
   assert.ok(d.edizioni.length >= 12);
 });
 

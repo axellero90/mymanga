@@ -3,6 +3,16 @@
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.4.2', date: '2026-12-13', title: 'Categoria degli elementi',
+    groups: [
+      ['Variant e speciali', [
+        'Dentro ogni elemento (variant, volumi speciali, lingue) c\'è «Categoria»: lo sposti in un\'altra edizione della serie o in una nuova, con copertina e copie.',
+        '«Non è una variant: togli» lo elimina dalle variant e l\'aggiornamento da AnimeClick non lo rimette.',
+        'I volumi «Gold» non vengono più presi per variant.',
+      ]],
+    ],
+  },
+  {
     version: '1.4.1', date: '2026-12-13', title: 'Scanner migliorato',
     groups: [
       ['Scansiona', [
@@ -267,6 +277,33 @@ function row(e, n) {
   return `<button class="lr${own ? ' on' : ' off'}" data-a="vol" data-id="${esc(e.id)}" data-n="${n}">${coverHtml(e, n)}<span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v).join(', ')) + (cs.some((x) => x.letto) ? ' · letto' : ' · da leggere') : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${spent ? eur(spent) : ''}</span><span class="ck">${own ? ICON.check : ''}</span></button>`;
 }
 
+// Spostare un elemento (variant, speciale…) in un'altra edizione della stessa serie, con copie e copertina
+async function moveItem(e, n, to) {
+  const it = itemOf(e, n);
+  if (!it || !to) return;
+  const nn = Math.max(0, ...nums(to)) + 1;
+  const ni = { ...it, n: nn, t: !isVar(to) && it.vol != null && isVar(e) ? `${it.t} ${it.vol}`.trim() : it.t };
+  if (!isVar(to)) delete ni.vol;
+  else if (ni.vol == null) ni.vol = 0;
+  await put('edizioni', to.id, { ...to, items: [...(to.items || []), ni] });
+  for (const c of at(e, n)) { const { id, ...d } = c; await put('copie', cid(to.id, nn, c.v), { ...d, ed: to.id, opera: to.opera, n: nn }); await del('copie', id); }
+  const oid = e.id + '_' + n;
+  if (S.cover[oid]) {
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(oid)}/move`, { to: to.id + '_' + nn }); if (r.cover) S.cover[r.cover.id] = r.cover; } catch {}
+    delete S.cover[oid];
+  }
+  const src = S.ed[e.id];
+  await put('edizioni', e.id, { ...src, items: (src.items || []).filter((i) => +i.n !== n), exclude: it.acId ? [...new Set([...(src.exclude || []), String(it.acId)])] : src.exclude || [] });
+}
+async function excludeItem(e, n) {
+  const it = itemOf(e, n);
+  for (const c of at(e, n)) await del('copie', c.id);
+  const oid = e.id + '_' + n;
+  if (S.cover[oid]) { delete S.cover[oid]; api('DELETE', `/api/cover/${encodeURIComponent(oid)}`).catch(() => {}); }
+  const src = S.ed[e.id];
+  await put('edizioni', e.id, { ...src, items: (src.items || []).filter((i) => +i.n !== n), exclude: [...new Set([...(src.exclude || []), String(it.acId)])] });
+}
+
 // Variant: volumi raggruppati per numero; toccando un volume si vedono tutte le sue variant
 function varGroups(e) {
   const g = new Map();
@@ -299,7 +336,7 @@ async function varSync() {
   const items = [...(e.items || [])];
   let next = Math.max(0, ...items.map((i) => +i.n)) + 1, added = 0;
   for (const v of list) {
-    if (items.some((i) => String(i.acId) === String(v.id))) continue;
+    if (items.some((i) => String(i.acId) === String(v.id)) || (e.exclude || []).includes(String(v.id))) continue;
     let t = v.prefix;
     if (nrm(t).startsWith(serie)) t = t.slice(String(o.nome).length).replace(/^[\s\-–:]+/, '') || 'Variant';
     items.push({ n: next++, t, vol: v.n, acId: String(v.id), ed: '', isbn: '' });
@@ -455,6 +492,10 @@ function drawVol() {
     ${c.own ? `<div class="fl"><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
   }
   h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
+  if (it) {
+    const others = eds(e.opera).filter((x) => x.id !== e.id && isItems(x));
+    h += `<div class="ver fm"><label>Categoria (sposta in un'altra edizione)<select id="mvTo"><option value="">Lascia in «${esc(e.nome)}»</option>${others.map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}<option value="__new">Nuova edizione speciale…</option></select></label><label id="mvNewL" hidden>Nome della nuova edizione<input id="mvNew" placeholder="Es. Film e anime comics"></label><button class="btn" data-a="move">Sposta</button>${isVar(e) && it.acId ? '<button class="btn danger" data-a="exclude">Non è una variant: togli</button>' : ''}</div>`;
+  }
   if (UI.sh.backVol != null) h = `<p><button class="btn" data-a="backvar">‹ Tutte le variant del volume ${esc(UI.sh.backVol)}</button></p>` + h;
   if (it) h += `<button class="btn danger" data-a="delitem">${UI.del ? 'Tocca di nuovo per eliminare' : "Elimina dall'elenco"}</button>`;
   openSheet(e.nome + ' · ' + label(e, n), h);
@@ -864,6 +905,25 @@ document.addEventListener('click', async (ev) => {
     case 'varopen': UI.sh = { k: 'vol', n: +b.dataset.n, backVol: UI.sh?.vol }; UI.del = false; drawVol(); break;
     case 'vartog': { const n = +b.dataset.n, c = S.copie[cid(e.id, n, 'Regolare')]; await setCopy(e, n, 'Regolare', { own: !(c && c.own) }); drawVarVol(UI.sh.vol); break; }
     case 'backvar': drawVarVol(UI.sh.backVol); break;
+    case 'move': {
+      const n = UI.sh.n, sel = $('#mvTo').value;
+      if (!sel) { note('Scegli dove spostarlo'); break; }
+      let to = S.ed[sel];
+      if (sel === '__new') {
+        const nome = $('#mvNew').value.trim();
+        if (!nome) { note('Scrivi il nome della nuova edizione'); $('#mvNew').focus(); break; }
+        const id = uid((S.opere[e.opera]?.nome || '') + ' ' + nome);
+        await put('edizioni', id, { opera: e.opera, nome, tipo: 'speciale', editore: '', lingua: e.lingua || 'Italiano', items: [], ordine: eds(e.opera).length + 1 });
+        to = S.ed[id];
+      }
+      const back = UI.sh.backVol;
+      closeSheet();
+      await moveItem(e, n, to);
+      note(`Spostato in «${to.nome}»`);
+      if (back != null && (S.ed[e.id].items || []).some((i) => (Number(i.vol) || 0) === back)) drawVarVol(back);
+      break;
+    }
+    case 'exclude': { const back = UI.sh.backVol, n = UI.sh.n; closeSheet(); await excludeItem(e, n); note('Tolto dalle variant: non verrà più aggiunto'); if (back != null && (S.ed[e.id].items || []).some((i) => (Number(i.vol) || 0) === back)) drawVarVol(back); break; }
     case 'account': showAccount(); break;
     case 'logout': try { await api('POST', '/api/logout'); } catch {} location.hash = ''; showAuth(false); break;
   }
@@ -883,6 +943,7 @@ document.addEventListener('change', async (ev) => {
     return;
   }
   if (t.id === 'scanPhoto') { const f = t.files && t.files[0]; t.value = ''; if (f) scanPhoto(f); return; }
+  if (t.id === 'mvTo') { $('#mvNewL').hidden = t.value !== '__new'; return; }
   if (t.id === 'adOp' && UI.sh?.k === 'add') { drawAdd(t.value, guessEd(t.value, UI.sh.info)); return; }
   if (t.id === 'adEd' && UI.sh?.k === 'add') { drawAdd($('#adOp').value, t.value); return; }
   const e = S.ed[UI.ed];

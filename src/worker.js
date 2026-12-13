@@ -27,6 +27,7 @@ const routes = [
   ['DELETE', '/api/cover/:id', cov.deleteCover],
   ['POST', '/api/cover/:id/fetch', cov.fetchCover],
   ['POST', '/api/cover/:id/auto', cov.autoCover],
+  ['POST', '/api/cover/:id/move', cov.moveCover],
   ['GET', '/api/ac/:opera', ac.groups],
   ['GET', '/api/ac/:opera/variants', ac.variants],
   ['POST', '/api/cover/:id/ac', ac.cover],

@@ -269,3 +269,15 @@ export async function autoCover(ctx) {
 }
 
 export { download as downloadImage, save as saveCover, coverId as coverParts };
+
+// Sposta la copertina di un volume su un altro volume (quando un elemento cambia edizione)
+export async function moveCover(ctx) {
+  const from = coverId(ctx.params.id);
+  const to = coverId(String((await readJson(ctx.req)).to || ''));
+  await ctx.db.batch([
+    ctx.db.prepare('DELETE FROM covers WHERE id = ?').bind(to.id),
+    ctx.db.prepare("UPDATE covers SET id = ?, ed = ?, n = ?, updated_at = datetime('now') WHERE id = ?").bind(to.id, to.ed, to.n, from.id),
+  ]);
+  const c = await ctx.db.prepare('SELECT id, ed, n, source, updated_at FROM covers WHERE id = ?').bind(to.id).first();
+  return json({ cover: c || null });
+}

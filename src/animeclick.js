@@ -85,7 +85,7 @@ export async function groups(ctx) {
 }
 
 // Variant, limited, edizioni speciali di un singolo volume: tutte quelle che AnimeClick elenca per la serie
-export const VARIANT_RE = /variant|limited|special|deluxe|celebration|anniversar|collector|gold|foil|box|cover edition/i;
+export const VARIANT_RE = /variant|limited|special edition|deluxe|celebration|anniversar|collector|foil|cover edition/i;
 export async function variants(ctx) {
   const { rows } = await loadRows(ctx, ctx.params.opera, ctx.url.searchParams.get('refresh') === '1');
   return json({ variants: rows.filter((r) => r.n != null && !r.reprint && VARIANT_RE.test(r.prefix)).map(({ id, prefix, n, img }) => ({ id, prefix, n, hasCover: !!img })) });
