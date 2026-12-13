@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.4', date: '2026-12-13', title: 'Volumi speciali',
+    groups: [['Correzioni', ['Se mancava, torna la sezione «Volumi speciali» di One Piece con Wanted!, Doors! 1–3 e il libro da colorare (solo quelli che non hai già in un\'altra sezione).']]],
+  },
+  {
     version: '1.7.3', date: '2026-12-13', title: 'Color Walk',
     groups: [['Modifiche', ['La sezione «Color Book» di One Piece ora si chiama «Color Walk», il vero titolo degli artbook.']]],
   },
