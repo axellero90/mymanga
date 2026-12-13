@@ -5,6 +5,22 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.9', date: '2026-12-14', title: 'Lettura separata dalla collezione',
+    groups: [
+      ['Lettura', [
+        'Ogni serie ha un segnalibro: l\'ultimo capitolo che hai letto. Vale per tutte le edizioni e le variant, perché sono lo stesso fumetto.',
+        'Nella pagina della serie il riquadro «Lettura»: «+1 capitolo» per l\'uscita settimanale, «Ho letto fino a…» per segnare un capitolo o un volume.',
+        'L\'app sa quali capitoli contiene ogni volume (da Wikipedia): se hai letto i capitoli, il volume che li raccoglie risulta già letto appena esce.',
+        'Ultimo capitolo uscito da MangaUpdates (e da MANGA Plus se colleghi la serie): ti dice quanti capitoli hai da leggere. «Leggi su MANGA Plus» apre la serie e segna +1.',
+        'Spin-off, artbook, romanzi e volumi speciali tengono il loro «Letto» a mano. Le edizioni che raccolgono più volumi in uno (come Io sono One Piece) anche: si sceglie in «Modifica edizione».',
+      ]],
+      ['Collezione', [
+        'Il pallino sotto la copertina resta: lo hai ma non l\'hai ancora letto. Nelle statistiche c\'è la sezione Lettura con gli arretrati di ogni serie.',
+        'I volumi che avevi già segnato come letti sono stati portati nel segnalibro della serie.',
+      ]],
+    ],
+  },
+  {
     version: '1.8.1', date: '2026-12-14', title: 'Variant a copertina grande',
     groups: [['Variant e gruppi', [
       'Quando tocchi un volume con più variant (o un gruppo di volumi) le copertine si vedono grandi e a colori, due per riga, anche quelle che non hai.',
@@ -290,6 +306,33 @@ const opsSorted = () => Object.values(S.opere).sort((a, b) => (a.ordine ?? 99) -
 const eds = (op) => Object.values(S.ed).filter((e) => e.opera === op).sort((a, b) => TORD.indexOf(a.tipo) - TORD.indexOf(b.tipo) || (a.ordine ?? 99) - (b.ordine ?? 99) || String(a.nome).localeCompare(String(b.nome)));
 const isItems = (e) => e.tipo === 'speciale' || e.tipo === 'mondo' || e.tipo === 'variant';
 const isVar = (e) => e.tipo === 'variant';
+// ---------- lettura: un segnalibro per serie (read: { cap, vol }), capitoli per volume in capvol ----------
+const SHARED = ['regolare', 'edicola', 'variant', 'mondo'];
+// numero del volume della serie a cui corrisponde un volume di un'edizione (0 = lettura propria)
+const volOf = (e, n) => { if (!SHARED.includes(e.tipo) || e.lett === false) return 0; if (isVar(e)) return Number(itemOf(e, n)?.vol) || 0; return e.tipo === 'mondo' ? 1 : n; };
+function readPos(o) {
+  const r = o?.read || {}, cv = o?.capvol || {};
+  let vol = Math.max(0, +r.vol || 0);
+  const cap = Math.max(0, +r.cap || 0);
+  if (cap) for (const [v, x] of Object.entries(cv)) if (x[1] <= cap && +v > vol) vol = +v;
+  return { cap, vol };
+}
+function isRead(e, n) {
+  const v = volOf(e, n);
+  return v ? v <= readPos(S.opere[e.opera]).vol : at(e, n).some((c) => c.own && c.letto);
+}
+const lastVolCap = (o) => Math.max(0, ...Object.values(o?.capvol || {}).map((x) => x[1]));
+function setRead(o, read) { return put('opere', o.id, { ...o, read: { cap: Math.max(0, Math.round(+read.cap || 0)) || null, vol: Math.max(0, Math.round(+read.vol || 0)) || null } }); }
+function markVol(o, v, on) {
+  const p = readPos(o), cv = o.capvol || {}, r = o.read || {};
+  if (on) return setRead(o, { vol: Math.max(+r.vol || 0, v), cap: cv[v] ? Math.max(p.cap, cv[v][1]) : p.cap });
+  return setRead(o, { vol: Math.min(+r.vol || 0, v - 1), cap: cv[v] ? Math.min(p.cap, cv[v][0] - 1) : cv[v - 1] ? Math.min(p.cap, cv[v - 1][1]) : p.cap });
+}
+function capStep(o, d) {
+  const p = readPos(o), base = p.cap || o.capvol?.[p.vol]?.[1] || 0;
+  return setRead(o, { vol: d < 0 ? Math.min(+o.read?.vol || 0, p.vol) : o.read?.vol, cap: Math.max(0, base + d) });
+}
+const mpUrl = (o) => { const id = /titles\/(\d+)/.exec(o?.mp || '')?.[1] || (/^\d+$/.test(o?.mp || '') ? o.mp : ''); return id ? 'https://mangaplus.shueisha.co.jp/titles/' + id : ''; };
 const canVar = (e) => isVar(e) || (e.tipo === 'speciale' && /variant|limited/i.test(e.nome || ''));
 const nums = (e) => (isItems(e) ? (Array.isArray(e.items) ? e.items : []).map((i) => +i.n) : Array.from({ length: Math.max(0, Math.min(2000, +e.usciti || 0)) }, (_, i) => i + 1));
 const itemOf = (e, n) => (isItems(e) ? (e.items || []).find((i) => +i.n === n) : null);
@@ -395,7 +438,7 @@ function render() {
 
 function vHome() {
   let tot = 0, ur = 0;
-  for (const e of Object.values(S.ed)) for (const n of nums(e)) if (has(e, n)) { tot++; if (!at(e, n).some((c) => c.own && c.letto)) ur++; }
+  for (const e of Object.values(S.ed)) for (const n of nums(e)) if (has(e, n)) { tot++; if (!isRead(e, n)) ur++; }
   const q = UI.q.trim().toLowerCase();
   const ops = opsSorted().filter((o) => !q || (o.nome + ' ' + (o.autore || '')).toLowerCase().includes(q));
   const card = (o) => {
@@ -406,12 +449,68 @@ function vHome() {
   <section class="wrap">${ops.length ? `<div class="ops">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="add" data-a="new-op">+ Nuova serie</button></section>`;
 }
 
+function readCard(o) {
+  if (!eds(o.id).some((e) => SHARED.includes(e.tipo) && e.lett !== false) && !o.capvol && !o.read) return '';
+  const p = readPos(o), cv = o.capvol || {}, last = lastVolCap(o), nv = Object.keys(cv).length;
+  const lines = [];
+  if (p.cap && nv) {
+    const inV = Object.entries(cv).find(([, x]) => p.cap >= x[0] && p.cap < x[1]);
+    if (inV) lines.push(`A metà del vol. ${inV[0]} (cap. ${inV[1][0]}–${inV[1][1]})`);
+    else if (p.cap > last) lines.push(`${p.cap - last} ${p.cap - last === 1 ? 'capitolo' : 'capitoli'} oltre l'ultimo volume (${Math.max(...Object.keys(cv).map(Number))})`);
+  }
+  if (p.vol) lines.push(`Volumi letti: fino al ${p.vol}`);
+  if (o.capUltimo) {
+    const d = o.capUltimo - (p.cap || cv[p.vol]?.[1] || 0);
+    lines.push(`Ultimo uscito: cap. ${o.capUltimo} · ${d > 0 ? `<b>${d} da leggere</b>` : 'sei in pari'}`);
+  }
+  if (!nv) lines.push('Capitoli dei volumi non ancora trovati: puoi indicare la pagina Wikipedia in «Ho letto fino a…».');
+  const big = p.cap ? `Cap. <b>${p.cap}</b>` : p.vol ? `Vol. <b>${p.vol}</b>` : '<span class="mut">Non hai ancora segnato niente</span>';
+  const mp = mpUrl(o);
+  return `<div class="readc"><div class="rh"><span>Lettura</span>${o.capFonte ? `<span class="small">${esc(o.capFonte)}</span>` : ''}</div><div class="rbig">${big}</div>${lines.map((l) => `<p class="small">${l}</p>`).join('')}
+  <div class="acts"><button class="btn pri" data-a="cap1">+1 capitolo</button>${mp ? `<a class="btn" href="${esc(mp)}" target="_blank" rel="noopener" data-a="mpread">Leggi su MANGA Plus</a>` : ''}<button class="btn" data-a="readset">Ho letto fino a…</button>${p.cap ? '<button class="btn" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div></div>`;
+}
+function readForm(o) {
+  const p = readPos(o), cv = o.capvol || {};
+  UI.sh = { k: 'read', op: o.id };
+  const tab = Object.entries(cv).sort((a, b) => a[0] - b[0]).map(([v, x]) => `<span>Vol. ${v}: ${x[0]}–${x[1]}</span>`).join('');
+  openSheet('Lettura · ' + o.nome, `<form class="fm" id="fRead"><div class="two"><label>Ultimo capitolo letto<input name="cap" type="number" inputmode="numeric" min="0" value="${p.cap || ''}"></label><label>Oppure ultimo volume letto<input name="vol" type="number" inputmode="numeric" min="0" value="${p.vol || ''}"></label></div>
+  <p class="small">Se scrivi il capitolo, i volumi che lo contengono risultano letti da soli.</p>
+  <label>MANGA Plus (link della serie, facoltativo)<input name="mp" inputmode="url" autocomplete="off" value="${esc(o.mp || '')}" placeholder="https://mangaplus.shueisha.co.jp/titles/…"></label>
+  <label>Pagina Wikipedia dei capitoli (facoltativa)<input name="wiki" autocomplete="off" value="${esc(o.wiki || '')}" placeholder="${esc((o.wikiPag || [])[0] || 'List of … chapters')}"></label>
+  <button class="btn pri">Salva</button></form>
+  <p><button class="btn" data-a="rsync">Aggiorna capitoli ora</button></p>
+  ${tab ? `<details class="cvt"><summary>Capitoli di ogni volume (${Object.keys(cv).length})</summary><div>${tab}</div></details>` : ''}
+  <p class="small">Fonti: ${(o.wikiPag || []).length ? 'Wikipedia (' + o.wikiPag.map(esc).join(', ') + ')' : 'Wikipedia: nessuna pagina trovata'} · ultimo capitolo da ${o.capFonte ? esc(o.capFonte) : '—'}${o.capAgg ? ' · aggiornato ' + esc(o.capAgg) : ''}.</p>`);
+}
+// capitoli per volume e ultimo capitolo uscito: dal server, al massimo una volta ogni 12 ore se non lo chiedi tu
+async function syncRead(id, extra, loud) {
+  const o = S.opere[id];
+  if (!o) return;
+  if (!loud && !extra && o.capAgg && Date.now() - Date.parse(o.capAgg.replace(' ', 'T') + 'Z') < 12 * 3600e3) return;
+  try {
+    await (pend['opere/' + id] || Promise.resolve());
+    const r = await api('POST', `/api/read/${encodeURIComponent(id)}/sync`, extra || {});
+    S.opere[id] = { ...r.opera, read: S.opere[id]?.read ?? r.opera.read };
+    render();
+    if (UI.sh?.k === 'read' && UI.sh.op === id) readForm(S.opere[id]);
+    if (loud) note(r.volumi ? `Capitoli di ${r.volumi} volumi${r.ultimo ? ` · ultimo uscito: cap. ${r.ultimo.n} (${r.ultimo.f})` : ''}.` : `Non ho trovato i capitoli dei volumi${r.ultimo ? `; ultimo uscito: cap. ${r.ultimo.n}` : ''}.`);
+  } catch (err) { if (loud) note(err.message); }
+}
+// prima versione della lettura: i volumi già segnati come letti diventano il segnalibro della serie
+function migrateRead() {
+  for (const o of Object.values(S.opere)) {
+    if (o.read) continue;
+    let v = 0;
+    for (const c of Object.values(S.copie)) { const e = S.ed[c.ed]; if (c.own && c.letto && e && e.opera === o.id) v = Math.max(v, volOf(e, c.n)); }
+    if (v) setRead(o, { vol: v });
+  }
+}
 function vOp() {
   const o = S.opere[UI.op], es = eds(o.id), cs = seriesCovers(o, 1);
   const bg = cs.length ? coverOf(cs[0][0], cs[0][1]) : '';
   let h = `<section class="hero">${bg ? `<div class="bgi" style="background-image:url('${esc(bg)}')"></div>` : ''}<div class="wrap"><button class="back" data-a="back">${ICON.back}Libreria</button>
   <div class="hgrid">${cs.length ? coverHtml(cs[0][0], cs[0][1]) : blankCover(o.nome)}<div><h2>${esc(o.nome)}</h2><p>${esc(o.autore || '')}</p>${o.jp ? `<p>In Giappone ${esc(o.jp)} volumi${o.jpStato ? ' · ' + esc(o.jpStato) : ''}</p>` : ''}</div></div>
-  ${o.note ? `<p class="small" style="margin-top:12px">${esc(o.note)}</p>` : ''}<div class="acts">${es.length ? '' : '<button class="btn pri" data-a="acimport">Carica da AnimeClick</button>'}<button class="btn${es.length ? ' pri' : ''}" data-a="new-ed">+ Edizione</button>${es.length ? '<button class="btn" data-a="acimport">Carica da AnimeClick</button>' : ''}<button class="btn" data-a="edit-op">Modifica serie</button></div></div></section><div class="wrap">`;
+  ${o.note ? `<p class="small" style="margin-top:12px">${esc(o.note)}</p>` : ''}${readCard(o)}<div class="acts">${es.length ? '' : '<button class="btn pri" data-a="acimport">Carica da AnimeClick</button>'}<button class="btn${es.length ? ' pri' : ''}" data-a="new-ed">+ Edizione</button>${es.length ? '<button class="btn" data-a="acimport">Carica da AnimeClick</button>' : ''}<button class="btn" data-a="edit-op">Modifica serie</button></div></div></section><div class="wrap">`;
   for (const t of TORD) {
     const g = es.filter((e) => e.tipo === t);
     if (g.length) h += `<h3 class="sec">${TIPI[t]}</h3><div class="eds">${g.map(edRow).join('')}</div>`;
@@ -442,13 +541,13 @@ function vEd() {
 function tile(e, n, act = 'vol') {
   const cs = at(e, n), own = cs.some((x) => x.own), w = !own && cs.some((x) => x.wish), it = itemOf(e, n);
   const variant = cs.some((x) => x.own && x.v !== 'Regolare');
-  const unread = own && !cs.some((x) => x.own && x.letto);
+  const unread = own && !isRead(e, n);
   const tot = cs.reduce((s, x) => s + (x.own ? qty(x) : 0), 0);
   return `<button class="cv${own ? '' : ' off'}" data-a="${act}" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' + (tot > 1 ? ', ' + tot + ' copie' : '') : w ? ', nella wishlist' : ', mancante'))}">${coverHtml(e, n, variant ? 'VAR' : '')}<span class="num">${unread ? '<i title="Da leggere"></i>' : ''}${esc(it ? it.t : n)}${tot > 1 ? `<small class="qt">×${tot}</small>` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
 }
 function row(e, n) {
   const all = at(e, n), cs = all.filter((x) => x.own), own = cs.length > 0, w = !own && all.some((x) => x.wish), it = itemOf(e, n), spent = cs.reduce((s, x) => s + (+x.prezzo || 0), 0);
-  return `<button class="lr${own ? ' on' : ' off'}" data-a="vol" data-id="${esc(e.id)}" data-n="${n}">${coverHtml(e, n)}<span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v + (qty(x) > 1 ? ' ×' + qty(x) : '')).join(', ')) + (cs.some((x) => x.letto) ? ' · letto' : ' · da leggere') : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${spent ? eur(spent) : ''}</span><span class="ck">${own ? ICON.check : ''}</span></button>`;
+  return `<button class="lr${own ? ' on' : ' off'}" data-a="vol" data-id="${esc(e.id)}" data-n="${n}">${coverHtml(e, n)}<span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v + (qty(x) > 1 ? ' ×' + qty(x) : '')).join(', ')) + (isRead(e, n) ? ' · letto' : ' · da leggere') : (w ? 'Nella wishlist' : 'Mancante') + (isRead(e, n) ? ' · letto' : '')}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${spent ? eur(spent) : ''}</span><span class="ck">${own ? ICON.check : ''}</span></button>`;
 }
 
 // Spostare un elemento (variant, speciale…) in un'altra edizione della stessa serie, con copie e copertina
@@ -591,14 +690,23 @@ function vWish() {
   return `<div class="wrap"><h2 class="pt">Wishlist</h2><p class="small">${wl.length ? wl.length + (wl.length === 1 ? ' volume che vuoi' : ' volumi che vuoi') + '. Tieni premuto per vederli grandi, tocca per aprirli.' : 'È vuota: apri un volume che ti manca e scegli «Lo voglio».'}</p><div class="wgrid" style="margin-top:12px">${wl.map(([e, n]) => tile(e, n, 'goed')).join('')}</div></div>`;
 }
 
+function readStats() {
+  const rows = opsSorted().filter((o) => o.read || o.capUltimo).map((o) => {
+    const p = readPos(o), at = p.cap || o.capvol?.[p.vol]?.[1] || 0, d = o.capUltimo && at ? o.capUltimo - at : 0;
+    return { o, p, d };
+  }).sort((a, b) => b.d - a.d);
+  if (!rows.length) return '';
+  const tot = rows.reduce((t, r) => t + Math.max(0, r.d), 0);
+  return `<h3 class="sec">Lettura${tot ? ` · ${tot} capitoli da leggere` : ''}</h3><div class="card">${rows.map(({ o, p, d }) => `<button class="br rrow" data-a="op" data-id="${esc(o.id)}"><span>${esc(o.nome)}</span><span class="mut">${p.cap ? 'cap. ' + p.cap : p.vol ? 'vol. ' + p.vol : '—'}</span><b>${d > 0 ? d + ' da leggere' : o.capUltimo && (p.cap || p.vol) ? 'in pari' : ''}</b></button>`).join('')}</div>`;
+}
 function vStat() {
   let vol = 0, cop = 0, sp = 0, rd = 0, ur = 0;
   const yr = {}, per = [];
   for (const o of opsSorted()) { const p = progOp(o); vol += p.own; per.push({ o, ...p }); }
-  for (const c of Object.values(S.copie)) if (c.own) { cop += qty(c); const pr = +c.prezzo || 0; sp += pr; c.letto ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
+  for (const c of Object.values(S.copie)) if (c.own) { cop += qty(c); const pr = +c.prezzo || 0; sp += pr; (S.ed[c.ed] ? isRead(S.ed[c.ed], c.n) : c.letto) ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
   const ys = Object.keys(yr).sort(), mx = Math.max(1, ...Object.values(yr));
   return `<div class="wrap"><h2 class="pt">Statistiche</h2><div class="figs"><div class="fig"><b>${vol}</b>volumi</div><div class="fig"><b>${cop}</b>copie, variant comprese</div><div class="fig"><b>${eur(sp)}</b>spesa registrata</div><div class="fig"><b>${ur}</b>da leggere · ${rd} letti</div></div>
-  <h3 class="sec">Completamento</h3><div class="card">${per.map((x) => `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${pct(x)}%"></i></span><b>${pct(x)}%</b></div>`).join('') || '<p>Nessuna serie.</p>'}</div>
+  ${readStats()}<h3 class="sec">Completamento</h3><div class="card">${per.map((x) => `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${pct(x)}%"></i></span><b>${pct(x)}%</b></div>`).join('') || '<p>Nessuna serie.</p>'}</div>
   <h3 class="sec">Spesa per anno</h3><div class="card">${ys.length ? ys.map((y) => `<div class="br"><span>${esc(y)}</span><span class="bar"><i style="width:${(yr[y] / mx) * 100}%;background:var(--ink)"></i></span><b>${eur(yr[y])}</b></div>`).join('') : "<p>Inserisci prezzo e data d'acquisto nei volumi per vedere la spesa.</p>"}</div></div>`;
 }
 
@@ -632,7 +740,7 @@ function peek(e, n) {
   const cs = at(e, n).filter((c) => c.own);
   const p = $('#peek');
   p.className = own ? '' : 'off';
-  p.innerHTML = `${coverHtml(e, n)}<div class="cap"><h3>${esc(o.nome || '')}</h3><p>${esc(e.nome)} · ${esc(it ? it.t : 'Volume ' + n)}</p><p>${own ? 'Ce l\'hai' + (cs.some((c) => c.letto) ? ' · letto' : ' · da leggere') + (cs.length > 1 ? ' · ' + cs.length + ' versioni' : '') : wants(e, n) ? 'Nella wishlist' : 'Non ce l\'hai'}</p></div>`;
+  p.innerHTML = `${coverHtml(e, n)}<div class="cap"><h3>${esc(o.nome || '')}</h3><p>${esc(e.nome)} · ${esc(it ? it.t : 'Volume ' + n)}</p><p>${own ? 'Ce l\'hai' + (isRead(e, n) ? ' · letto' : ' · da leggere') + (cs.length > 1 ? ' · ' + cs.length + ' versioni' : '') : wants(e, n) ? 'Nella wishlist' : 'Non ce l\'hai'}</p></div>`;
   p.hidden = false; syncLock();
   try { navigator.vibrate?.(12); } catch {}
 }
@@ -666,6 +774,7 @@ async function boot() {
     if (!user) { showAuth((await api('GET', '/api/setup-status')).needsSetup); return; }
     ME = user;
     await load();
+    migrateRead();
     for (const id of ['#top', '#nav']) $(id).hidden = false;
     $('#ver').textContent = APP_VERSION;
     fromHash();
@@ -702,10 +811,12 @@ function drawVol() {
   let h = `<div class="ver"><div class="ph2"><span class="${has(e, n) ? '' : 'off'}">${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">In grigio finché non ce l'hai, a colori quando la segni come posseduta.</p></div>`;
   if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
   if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div></div>`;
+  const rv = volOf(e, n), so = S.opere[e.opera] || {};
+  if (rv) { const cv = so.capvol?.[rv]; h += `<div class="ver rdv"><label class="ck2"><input type="checkbox" data-rv="${rv}" ${isRead(e, n) ? 'checked' : ''}> <b>Letto</b></label><span class="small">Vale per il vol. ${rv} in tutte le edizioni e variant${cv ? ` · cap. ${cv[0]}–${cv[1]}` : ''}</span></div>`; }
   for (const v of versions(e, n)) {
     const c = S.copie[cid(e.id, n, v)] || {};
     const known = v === 'Regolare' || (e.extra || []).some((x) => +x.n === n && x.v === v);
-    h += `<section class="ver" data-v="${esc(v)}"><div class="vh"><b>${esc(v === 'Regolare' ? 'Versione regolare' : v)}</b><label class="ck2"><input type="checkbox" data-f="own" ${c.own ? 'checked' : ''}> Ce l'ho</label>${c.own ? `<label class="ck2"><input type="checkbox" data-f="letto" ${c.letto ? 'checked' : ''}> Letto</label>` : `<label class="ck2"><input type="checkbox" data-f="wish" ${c.wish ? 'checked' : ''}> Lo voglio</label>`}</div>
+    h += `<section class="ver" data-v="${esc(v)}"><div class="vh"><b>${esc(v === 'Regolare' ? 'Versione regolare' : v)}</b><label class="ck2"><input type="checkbox" data-f="own" ${c.own ? 'checked' : ''}> Ce l'ho</label>${c.own ? (rv ? '' : `<label class="ck2"><input type="checkbox" data-f="letto" ${c.letto ? 'checked' : ''}> Letto</label>`) : `<label class="ck2"><input type="checkbox" data-f="wish" ${c.wish ? 'checked' : ''}> Lo voglio</label>`}</div>
     ${c.own ? `<div class="fl"><label>Copie<input data-f="q" type="number" inputmode="numeric" min="1" max="99" step="1" value="${qty(c)}"></label><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
   }
   h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
@@ -827,6 +938,7 @@ async function acImport(opId, url) {
       if (UI.sh === job) $('#apr').textContent = `${done} su ${todo.length}`;
     }
   }
+  syncRead(opId, null, false);
   if (UI.sh === job) $('#shB').innerHTML = `${head}${todo.length ? `<p>Copertine scaricate: ${got}${got < todo.length ? ` su ${todo.length} (le altre puoi cercarle dal volume)` : ''}.</p>` : ''}<p class="small">Fonte: AnimeClick.it. Premi di nuovo «Carica da AnimeClick» quando esce qualcosa di nuovo.</p><button class="btn pri" data-a="close">Chiudi</button>`;
 }
 async function runAuto(onlyGoogle) {
@@ -1032,6 +1144,8 @@ function formEd(e) {
   <div class="two"><label>Stato<input name="stato" value="${esc(x.stato || '')}" placeholder="In corso, conclusa…"></label><label>Colore<input name="colore" type="color" value="${hex(x.colore)}"></label></div>
   <label>Note<textarea name="note" rows="2">${esc(x.note || '')}</textarea></label>
   <label class="ck2"><input type="checkbox" name="verifica" ${x.verifica ? 'checked' : ''}> Totale da verificare</label>
+  <label class="ck2"><input type="checkbox" name="lett" ${x.lett === false ? '' : 'checked'}> Stessi volumi della serie: la lettura vale anche qui</label>
+  <p class="small" style="margin-top:-6px">Toglila per le edizioni che raccolgono più volumi in uno o hanno numeri diversi; per artbook e spin-off non conta.</p>
   ${x.ac ? `<label class="ck2"><input type="checkbox" name="unac"> Scollega da AnimeClick («${esc(x.ac)}»)</label>` : ''}
   <button class="btn pri">Salva</button>${e ? `<button type="button" class="btn danger" data-a="deled">${UI.del ? 'Tocca di nuovo: elimina edizione e copie' : 'Elimina edizione'}</button>` : ''}</form>`);
 }
@@ -1069,7 +1183,7 @@ function csv() {
   for (const c of Object.values(S.copie)) {
     if (!c.own && !c.wish) continue;
     const e = S.ed[c.ed] || {}, o = S.opere[e.opera] || {}, it = S.ed[c.ed] ? itemOf(e, c.n) : null;
-    L.push([o.nome, e.nome, c.n, it ? it.t : '', c.v, c.own ? 'Sì' : 'No', c.own ? qty(c) : '', c.wish ? 'Sì' : 'No', c.prezzo ? String(c.prezzo).replace('.', ',') : '', c.data, c.letto ? 'Sì' : 'No', c.isbn, c.note].map(q).join(';'));
+    L.push([o.nome, e.nome, c.n, it ? it.t : '', c.v, c.own ? 'Sì' : 'No', c.own ? qty(c) : '', c.wish ? 'Sì' : 'No', c.prezzo ? String(c.prezzo).replace('.', ',') : '', c.data, (S.ed[c.ed] ? isRead(S.ed[c.ed], c.n) : c.letto) ? 'Sì' : 'No', c.isbn, c.note].map(q).join(';'));
   }
   return '﻿' + L.join('\r\n');
 }
@@ -1100,7 +1214,7 @@ document.addEventListener('click', async (ev) => {
   const a = b.dataset.a, e = S.ed[UI.ed];
   switch (a) {
     case 'retry': boot(); break;
-    case 'op': UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); break;
+    case 'op': UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); break;
     case 'ed': UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
     case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); if (b.dataset.n) { UI.sh = { k: 'vol', n: +b.dataset.n }; drawVol(); } break; }
     case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); scrollTo(0, 0); break;
@@ -1120,6 +1234,11 @@ document.addEventListener('click', async (ev) => {
     case 'edit-op': UI.del = false; formOp(S.opere[UI.op]); break;
     case 'new-op': formOp(null); break;
     case 'acimport': acImport(UI.op); break;
+    case 'cap1': { const o = S.opere[UI.op]; await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto.`); break; }
+    case 'capm1': await capStep(S.opere[UI.op], -1); break;
+    case 'mpread': { const o = S.opere[UI.op]; await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto: se non lo leggi, tocca −1.`); break; }
+    case 'readset': readForm(S.opere[UI.op]); break;
+    case 'rsync': syncRead(UI.sh?.op || UI.op, null, true); break;
     case 'add-item': formItem(e); break;
     case 'close': closeSheet(); break;
     case 'scan': scan(); break;
@@ -1233,6 +1352,7 @@ document.addEventListener('change', async (ev) => {
     catch (err) { note(err?.message || 'Non riesco a leggere questa immagine.'); }
     return;
   }
+  if (t.dataset.rv) { await markVol(S.opere[e.opera], +t.dataset.rv, t.checked); drawVol(); return; }
   if (t.dataset.isbnvol) {
     const v = t.value.replace(/[^0-9Xx]/g, '').toUpperCase(), isb = { ...(e.isbns || {}) };
     if (v) isb[n] = v; else delete isb[n];
@@ -1279,13 +1399,28 @@ document.addEventListener('submit', async (ev) => {
     closeSheet(); UI.op = id; UI.ed = null; render(); scrollTo(0, 0);
     if (!old) acImport(id);
   }
+  if (f.id === 'fRead') {
+    const o = S.opere[UI.sh.op];
+    const capN = Math.max(0, Math.round(+d.cap || 0)), volN = Math.max(0, Math.round(+d.vol || 0)), p = readPos(o);
+    // conta il campo che hai cambiato: il capitolo, oppure il volume (che porta con sé il suo ultimo capitolo)
+    const cv = o.capvol || {};
+    let read = { cap: p.cap, vol: +o.read?.vol || 0 };
+    if (capN !== p.cap) read = { cap: capN, vol: volN !== p.vol ? volN : Object.keys(cv).length ? 0 : Math.min(read.vol, p.vol) };
+    else if (volN !== p.vol) read = { vol: volN, cap: cv[volN] ? cv[volN][1] : volN < p.vol ? 0 : p.cap };
+    const mp = String(d.mp || '').trim(), wiki = String(d.wiki || '').trim();
+    const changed = mp !== (o.mp || '') || wiki !== (o.wiki || '');
+    await setRead(o, read);
+    closeSheet();
+    if (changed) syncRead(o.id, { mp, wiki }, true);
+    return;
+  }
   if (f.id === 'fAcImp') {
     if (!/^https?:\/\/(?:www\.)?animeclick\.it\/(manga|novel)\/\d+/.test(String(d.u || '').trim())) { note('Serve il link della scheda: https://www.animeclick.it/manga/…'); return; }
     acImport(UI.sh.op, String(d.u).trim());
   }
   if (f.id === 'fEd') {
     const old = UI.sh.id ? S.ed[UI.sh.id] : null, id = old ? old.id : uid((S.opere[UI.op]?.nome || '') + ' ' + d.nome);
-    put('edizioni', id, { ...(old || { opera: UI.op, ordine: eds(UI.op).length + 1, items: [] }), nome: d.nome.trim(), tipo: d.tipo, editore: d.editore.trim(), lingua: d.lingua.trim(), usciti: num(d.usciti), previsti: num(d.previsti), stato: d.stato.trim(), colore: hex(d.colore), note: d.note.trim(), verifica: !!d.verifica, ac: d.unac ? '' : (old?.ac || '') });
+    put('edizioni', id, { ...(old || { opera: UI.op, ordine: eds(UI.op).length + 1, items: [] }), nome: d.nome.trim(), tipo: d.tipo, editore: d.editore.trim(), lingua: d.lingua.trim(), usciti: num(d.usciti), previsti: num(d.previsti), stato: d.stato.trim(), colore: hex(d.colore), note: d.note.trim(), verifica: !!d.verifica, lett: d.lett ? undefined : false, ac: d.unac ? '' : (old?.ac || '') });
     closeSheet(); UI.ed = id; render();
   }
   if (f.id === 'fIt') {

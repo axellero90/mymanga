@@ -45,6 +45,13 @@ const FR_ANTH = `<table>${frRow(4000001, `${FR} - Anthology`)}</table>`;
 const FR_NOVEL = `<table>${frRow(4100001, `${FR}: preludio`)}</table>`;
 const html = (t) => new Response(t, { headers: { 'content-type': 'text/html; charset=utf-8' } });
 
+// Wikipedia (pagine "List of … chapters"), MangaUpdates e MANGA Plus
+const li = (n) => Array.from({ length: n }, (_, i) => `<li><i>"Capitolo ${i}"</i></li>`).join('');
+const volRow = (v, a, b) => `<tr style="text-align:center"><th scope="row" id="vol${v}" style="text-align:center">${v}</th><td>2020</td></tr><tr><td colspan="5"><div style="display:flex"><div><ol start="${a}">${li(Math.ceil((b - a + 1) / 2))}</ol></div><div><ol start="${a + Math.ceil((b - a + 1) / 2)}">${li(b - a + 1 - Math.ceil((b - a + 1) / 2))}</ol></div></div></td></tr><tr><td>Trama del volume con un elenco <ul><li>non numerato</li></ul></td></tr>`;
+const WIKI_FR = `<div><p>Frieren is a manga.</p><table class="wikitable">${volRow(1, 1, 7)}${volRow(2, 8, 16)}${volRow(3, 17, 26)}</table><h2>Chapters not yet in tankōbon format</h2><ol start="27">${li(3)}</ol><h2>References</h2><ol class="references"><li>ref</li><li>ref</li></ol></div>`;
+const WIKI_OP1 = `<table>${volRow(1, 1, 8)}${volRow(2, 9, 17)}</table>`;
+const WIKI_OP2 = `<table><tr><th id="vol3">3</th></tr><tr><td><ol><li value="18">a</li><li>b</li><li>c</li></ol></td></tr></table>`;
+
 export async function mockFetch(input, init = {}) {
   const url = new URL(typeof input === 'string' ? input : input.url);
   calls.push(url.href);
@@ -72,6 +79,24 @@ export async function mockFetch(input, init = {}) {
   if (h === 'openlibrary.org' && p === '/search.json') return js({ docs: [{ title: 'Dandadan 3', cover_i: 456, isbn: ['9788834900000'] }] });
   if (h === 'covers.openlibrary.org' && p === '/b/id/123-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://ia800100.us.archive.org/view/123.jpg' } });
   if (h === 'covers.openlibrary.org' && p === '/b/id/666-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://evil.example/x.jpg' } });
+  if (h === 'en.wikipedia.org' && url.searchParams.get('action') === 'opensearch') {
+    const q = url.searchParams.get('search');
+    if (q === 'List of Frieren chapters') return js([q, ['List of Frieren chapters'], [], []]);
+    if (q === 'List of One Piece chapters') return js([q, ['List of One Piece chapters', 'List of One Piece chapters (1–186)', 'List of One Piece chapters (187–388)', 'List of One Piece episodes'], [], []]);
+    return js([q, [], [], []]);
+  }
+  if (h === 'en.wikipedia.org' && url.searchParams.get('action') === 'parse') {
+    const t = url.searchParams.get('page');
+    const page = { 'List of Frieren chapters': WIKI_FR, 'List of One Piece chapters': '<p>See the lists below.</p>', 'List of One Piece chapters (1–186)': WIKI_OP1, 'List of One Piece chapters (187–388)': WIKI_OP2 }[t];
+    return page ? js({ parse: { title: t, text: page } }) : js({ error: { code: 'missingtitle' } });
+  }
+  if (h === 'api.mangaupdates.com' && p === '/v1/series/search') {
+    const q = JSON.parse(init.body || '{}').search || '';
+    if (/frieren/i.test(q)) return js({ results: [{ record: { series_id: 111, title: 'Sousou no Frieren Anthology', type: 'Manga' } }, { record: { series_id: 222, title: 'Sousou no Frieren', type: 'Manga' } }, { record: { series_id: 333, title: 'Frieren', type: 'Novel' } }] });
+    return js({ results: [] });
+  }
+  if (h === 'api.mangaupdates.com' && p === '/v1/series/222') return js({ series_id: 222, title: 'Sousou no Frieren', latest_chapter: 31, url: 'https://www.mangaupdates.com/series/x' });
+  if (h === 'jumpg-webapi.tokyo-cdn.com' && url.searchParams.get('title_id') === '100020') return js({ success: { titleDetailView: { chapterListGroup: [{ firstChapterList: [{ name: '#001' }], lastChapterList: [{ name: '#1168' }, { name: '#1170' }] }] } } });
   if (h === 'www.animeclick.it' && p === '/cerca') return /frieren/i.test(url.searchParams.get('name') || '') ? html(FR_SEARCH) : html('<html><p>Nessun risultato</p></html>');
   if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren') return html(FR_INFO);
   if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren/edizioni') return html(FR_ED);

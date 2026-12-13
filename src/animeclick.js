@@ -199,7 +199,7 @@ export function parseInfo(html) {
   if (/^jpop$/i.test(editore)) editore = 'J-POP';
   if (/^(non disponibile|inedito|-)$/i.test(editore)) editore = '';
   const vol = /^\d{1,4}/.exec(f.Volumi || '');
-  return { autore: autori.slice(0, 80), volumi: vol ? +vol[0] : null, statoJp: stato(f['Stato in patria']), statoIt: stato(f['Stato in Italia']), editore: editore.slice(0, 60) };
+  return { en: String(f['Titolo inglese'] || '').slice(0, 120), orig: String(f['Titolo originale'] || '').slice(0, 120), autore: autori.slice(0, 80), volumi: vol ? +vol[0] : null, statoJp: stato(f['Stato in patria']), statoIt: stato(f['Stato in Italia']), editore: editore.slice(0, 60) };
 }
 
 const IMPORT_VARIANT = /variant|limited|celebration|anniversar|foil|cover edition|collector|popstore/i;
@@ -342,6 +342,8 @@ export async function importSeries(ctx) {
   if (!opUp.autore && info.autore) opUp.autore = info.autore;
   if (!opUp.jp && info.volumi) opUp.jp = info.volumi;
   if (!opUp.jpStato && info.statoJp) opUp.jpStato = info.statoJp;
+  if (info.en) opUp.en = info.en;
+  if (info.orig) opUp.orig = info.orig;
   delete opUp.id;
   const stmts = [ctx.db.prepare("UPDATE opere SET data = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(opUp), operaId)];
   for (const e of save.values()) {

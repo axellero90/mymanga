@@ -190,6 +190,7 @@ await step('nuova serie: la trova su AnimeClick e crea edizioni, variant e speci
   assert.equal(op.autore, 'Kanehito Yamada, Tsukasa Abe');
   assert.equal(op.jp, 15);
   assert.equal(op.jpStato, 'In corso');
+  assert.equal(op.orig, 'Sōsō no Frieren');
   const es = d.edizioni.filter((e) => e.opera === 'frieren-ab12c');
   const mia = es.find((e) => e.id === 'frieren-mia');
   assert.equal(mia.ac, 'Frieren - Oltre la fine del viaggio');
@@ -218,6 +219,45 @@ await step('nuova serie: la trova su AnimeClick e crea edizioni, variant e speci
   assert.ok((await all()).edizioni.some((e) => e.opera === 'boh-1' && e.nome === 'Edizione regolare' && e.usciti === 14));
   ok(await me('DELETE', '/api/doc/opere/boh-1'));
   ok(await me('DELETE', '/api/doc/opere/frieren-ab12c'));
+});
+
+await step('lettura: capitoli per volume da Wikipedia, ultimo capitolo da MangaUpdates e MANGA Plus', async () => {
+  // parser: liste con "start", con "value", senza numeri, capitoli non ancora in volume
+  const { parseChapterList } = await import('../src/reading.js');
+  const p = parseChapterList('<table><tr><th id="vol1">1</th></tr><tr><td><ol><li>a</li><li>b</li></ol></td></tr><tr><th id="vol2">2</th></tr><tr><td><ol><li>c</li></ol><ol start="4"><li>d</li></ol></td></tr></table><ol start="5"><li>e</li><li>f</li></ol>');
+  assert.deepEqual(p, { vols: { 1: [1, 2], 2: [3, 4] }, extra: 6 });
+  ok(await me('PUT', '/api/doc/opere/fr-1', { nome: 'Frieren', en: 'Frieren at the Funeral / Frieren: Beyond Journey\'s End' }));
+  let r = ok(await me('POST', '/api/read/fr-1/sync', {}));
+  assert.deepEqual(r.opera.capvol, { 1: [1, 7], 2: [8, 16], 3: [17, 26] });
+  assert.deepEqual(r.pagine, ['List of Frieren chapters']);
+  assert.equal(r.opera.capUltimo, 31, 'MangaUpdates (31) supera Wikipedia (29)');
+  assert.equal(r.opera.capFonte, 'MangaUpdates');
+  assert.equal(r.opera.mu.id, '222', 'la serie, non l\'anthology né il romanzo');
+  // il segnalibro scritto dall'app non viene toccato
+  ok(await me('PUT', '/api/doc/opere/fr-1', { ...r.opera, read: { cap: 20, vol: 2 } }));
+  r = ok(await me('POST', '/api/read/fr-1/sync', { mp: 'https://mangaplus.shueisha.co.jp/titles/100020' }));
+  assert.equal(r.opera.capUltimo, 1170);
+  assert.equal(r.opera.capFonte, 'MANGA Plus');
+  assert.deepEqual(r.opera.read, { cap: 20, vol: 2 });
+  // l'app manda la scheda senza i dati della lettura: restano
+  ok(await me('PUT', '/api/doc/opere/fr-1', { nome: 'Frieren', read: { cap: 21, vol: null }, mp: r.opera.mp }));
+  const kept = (await all()).opere.find((o) => o.id === 'fr-1');
+  assert.deepEqual(kept.capvol, { 1: [1, 7], 2: [8, 16], 3: [17, 26] });
+  assert.equal(kept.capUltimo, 1170);
+  assert.equal((await all()).opere.find((o) => o.id === 'fr-1').mp, 'https://mangaplus.shueisha.co.jp/titles/100020');
+  // serie divisa in più pagine
+  ok(await me('PUT', '/api/doc/opere/op-x', { nome: 'One Piece' }));
+  r = ok(await me('POST', '/api/read/op-x/sync', {}));
+  assert.deepEqual(r.opera.capvol, { 1: [1, 8], 2: [9, 17], 3: [18, 20] });
+  assert.equal(r.opera.capUltimo, 20);
+  // pagina scelta a mano
+  ok(await me('PUT', '/api/doc/opere/zz', { nome: 'Titolo sconosciuto' }));
+  r = ok(await me('POST', '/api/read/zz/sync', {}));
+  assert.equal(r.volumi, 0);
+  r = ok(await me('POST', '/api/read/zz/sync', { wiki: 'https://en.wikipedia.org/wiki/List_of_Frieren_chapters' }));
+  assert.equal(r.volumi, 3);
+  assert.equal(r.opera.wiki, 'List of Frieren chapters');
+  for (const id of ['fr-1', 'op-x', 'zz']) ok(await me('DELETE', '/api/doc/opere/' + id));
 });
 
 await step('variant: elenco da AnimeClick e copertina di ogni variant', async () => {

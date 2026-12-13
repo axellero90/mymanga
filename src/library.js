@@ -2,6 +2,7 @@
 import { bad, notFound, json, readJson } from './lib.js';
 
 export const COLS = { opere: null, edizioni: 'opera', copie: 'ed' }; // tabella → colonna di collegamento
+export const SYNC_KEYS = ['capvol', 'capUltimo', 'capFonte', 'capAgg', 'mu', 'wikiPag'];
 export const ID_RE = /^[A-Za-z0-9_.~:@+-]{1,120}$/;
 
 export function checkId(id, what = 'Identificativo') {
@@ -55,7 +56,12 @@ export function cleanDoc(col, body) {
 export async function putDoc(ctx) {
   const col = checkCol(ctx.params.col);
   const id = checkId(ctx.params.id);
-  const { d, text } = cleanDoc(col, await readJson(ctx.req));
+  let { d, text } = cleanDoc(col, await readJson(ctx.req));
+  if (col === 'opere') {
+    // i dati scritti dall'aggiornamento della lettura restano anche se l'app manda una scheda vecchia
+    const old = await ctx.db.prepare('SELECT data FROM opere WHERE id = ?').bind(id).first('data');
+    if (old) { const o = JSON.parse(old); let add = false; for (const k of SYNC_KEYS) if (!(k in d) && k in o) { d[k] = o[k]; add = true; } if (add) text = JSON.stringify(d); }
+  }
   const link = COLS[col];
   if (link) {
     await ctx.db.prepare(`INSERT INTO ${col} (id, ${link}, data, updated_at) VALUES (?,?,?, datetime('now'))

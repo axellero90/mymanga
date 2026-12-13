@@ -234,3 +234,14 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 .scan-actions .btn:not(.primary) { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.18); }
 @media (min-width: 761px) { .scan { max-width: 900px; margin: 0 auto; } }
 .scan-actions .btn{border-radius:999px;min-height:48px}.scan-actions .btn.primary{background:var(--acc);color:#fff}.scan-h{border-color:var(--acc)}.scan-poly{stroke:var(--acc)}
+
+/* lettura */
+.readc{margin-top:14px;padding:14px 16px;border-radius:var(--r);background:var(--card);box-shadow:var(--sh)}
+.readc .rh{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mut)}
+.readc .rh .small{text-transform:none;letter-spacing:0;font-weight:500}
+.readc .rbig{font-size:17px;margin:4px 0 2px}.readc .rbig b{font-size:28px;font-weight:800;letter-spacing:-.5px}
+.readc p.small{margin:2px 0}.readc .acts{margin-top:10px}
+.rdv{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+.cvt summary{cursor:pointer;font-size:14px;color:var(--mut);padding:6px 0}
+.cvt div{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px 10px;font-size:13px;color:var(--mut);padding:4px 0 10px}
+.rrow{width:100%;text-align:left}.rrow .mut{font-size:13px}

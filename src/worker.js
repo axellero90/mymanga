@@ -5,6 +5,7 @@ import * as lib from './library.js';
 import * as cov from './covers.js';
 import * as bk from './backup.js';
 import * as ac from './animeclick.js';
+import * as rd from './reading.js';
 import { ensureMigrated } from './migrate.js';
 
 // [metodo, percorso, gestore, pubblico?]
@@ -31,6 +32,7 @@ const routes = [
   ['GET', '/api/ac/:opera', ac.groups],
   ['GET', '/api/ac/:opera/variants', ac.variants],
   ['POST', '/api/ac/:opera/import', ac.importSeries],
+  ['POST', '/api/read/:opera/sync', rd.sync],
   ['POST', '/api/cover/:id/ac', ac.cover],
 
   ['GET', '/api/backup', bk.backupDownload],
