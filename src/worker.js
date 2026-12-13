@@ -25,6 +25,7 @@ const routes = [
   ['PUT', '/api/cover/:id', cov.putCover],
   ['DELETE', '/api/cover/:id', cov.deleteCover],
   ['POST', '/api/cover/:id/fetch', cov.fetchCover],
+  ['POST', '/api/cover/:id/auto', cov.autoCover],
 
   ['GET', '/api/backup', bk.backupDownload],
   ['POST', '/api/backup/restore', bk.backupRestore],

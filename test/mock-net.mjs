@@ -5,11 +5,15 @@ const jpeg = (size = 6000) => {
   return b;
 };
 const js = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
+import fs from 'node:fs';
+import path from 'node:path';
 export const calls = [];
+const log = () => { if (process.env.DATA_DIR) fs.writeFileSync(path.join(process.env.DATA_DIR, 'calls.json'), JSON.stringify(calls)); };
 
 export async function mockFetch(input, init = {}) {
   const url = new URL(typeof input === 'string' ? input : input.url);
   calls.push(url.href);
+  log();
   const h = url.hostname, p = url.pathname;
   if (h === 'openlibrary.org' && p === '/isbn/9788822600011.json') return js({ title: 'One piece', subtitle: 'Vol. 12', publishers: ['Star Comics'], covers: [123] });
   if (h === 'openlibrary.org' && p.startsWith('/isbn/')) return js({ error: 'notfound' }, 404);
@@ -19,8 +23,17 @@ export async function mockFetch(input, init = {}) {
   if (h === 'www.googleapis.com') {
     const q = url.searchParams.get('q') || '';
     if (q.startsWith('isbn:')) return js({ totalItems: 0 });
+    if (q === 'intitle:Dandadan 3') return js({ items: [
+      { volumeInfo: { title: 'Dandadan', subtitle: 'Vol. 30', publisher: 'J-POP', imageLinks: { thumbnail: 'http://books.google.com/books/content?id=D30' } } },
+      { volumeInfo: { title: 'Dandadan', subtitle: '3', publisher: 'J-POP', imageLinks: { thumbnail: 'http://books.google.com/books/content?id=D3' } } },
+    ] });
+    if (q === 'intitle:One Piece 7') return js({ items: [
+      { volumeInfo: { title: 'One piece. New edition', subtitle: 'Vol. 7', publisher: 'Star Comics', imageLinks: { thumbnail: 'http://books.google.com/books/content?id=NE7' } } },
+    ] });
+    if (q.startsWith('intitle:')) return js({ totalItems: 0 });
     return js({ items: [{ volumeInfo: { title: 'Dandadan', subtitle: '3', publisher: 'J-POP', imageLinks: { thumbnail: 'http://books.google.com/books/content?id=DDD&img=1' }, industryIdentifiers: [{ type: 'ISBN_13', identifier: '9788834900000' }] } }] });
   }
+  if (h === 'openlibrary.org' && p === '/search.json' && url.searchParams.get('title')) return js({ docs: [] });
   if (h === 'openlibrary.org' && p === '/search.json') return js({ docs: [{ title: 'Dandadan 3', cover_i: 456, isbn: ['9788834900000'] }] });
   if (h === 'covers.openlibrary.org' && p === '/b/id/123-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://ia800100.us.archive.org/view/123.jpg' } });
   if (h === 'covers.openlibrary.org' && p === '/b/id/666-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://evil.example/x.jpg' } });

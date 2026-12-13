@@ -206,3 +206,64 @@ export async function fetchCover(ctx) {
   }
   throw new HttpError(404, 'Nessuna copertina trovata per questo volume');
 }
+
+// ---------- copertine automatiche per un'intera edizione ----------
+// Per ogni volume senza copertina l'app chiama questa funzione: cerca su Google Books (e Open Library)
+// un libro con il titolo della serie e lo stesso numero, e lo accetta solo se è abbastanza sicuro che sia quello giusto.
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const SPECIAL = ['new edition', 'limited', 'variant', 'deluxe', 'color', 'colour', 'box', 'perfect edition', 'ultimate', 'celebration', 'gazzetta', 'party', 'campus', 'data book', 'databook', 'novel', 'romanzo', 'fanbook', 'anime comics'];
+
+export function matches(cand, want) {
+  const t = norm([cand.title, cand.subtitle].filter(Boolean).join(' '));
+  if (!t.includes(norm(want.serie))) return false;
+  if (want.titolo) {
+    // volumi speciali: deve contenere tutte le parole importanti del titolo
+    const words = norm(want.titolo).split(' ').filter((w) => w.length > 2 && !norm(want.serie).split(' ').includes(w));
+    if (!words.every((w) => t.includes(w))) return false;
+  } else {
+    const numbers = (t.match(/\d+/g) || []).map(Number);
+    if (!numbers.includes(want.n)) return false;
+  }
+  // una versione speciale (new edition, variant…) va bene solo se lo è anche l'edizione cercata
+  const edName = norm(want.edNome + ' ' + (want.titolo || ''));
+  for (const k of SPECIAL) if (t.includes(k) !== edName.includes(k)) return false;
+  if (want.editore && cand.publisher) {
+    const p = norm(cand.publisher), e = norm(want.editore).split(' ').filter((w) => w.length > 2);
+    if (e.length && !e.some((w) => p.includes(w))) return false;
+  }
+  return true;
+}
+
+export async function autoCover(ctx) {
+  const c = coverId(ctx.params.id);
+  const row = await ctx.db.prepare('SELECT e.data AS ed, o.data AS op FROM edizioni e LEFT JOIN opere o ON o.id = e.opera WHERE e.id = ?').bind(c.ed).first();
+  if (!row) throw notFound('Edizione non trovata');
+  const ed = JSON.parse(row.ed), op = JSON.parse(row.op || '{}');
+  const item = (ed.tipo === 'speciale' || ed.tipo === 'mondo') ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
+  const want = { serie: op.nome || '', n: c.n, titolo: item ? item.t : '', edNome: ed.nome || '', editore: (item && item.ed) || ed.editore || '' };
+  if (!want.serie) throw bad('La serie non ha un titolo');
+  const tries = [];
+  const isbnKnown = item?.isbn || (await ctx.db.prepare("SELECT json_extract(data,'$.isbn') AS i FROM copie WHERE ed = ? AND json_extract(data,'$.n') = ? AND json_extract(data,'$.isbn') <> '' LIMIT 1").bind(c.ed, c.n).first('i'));
+  if (isbnKnown) {
+    try { tries.push(...(await lookupIsbn(ctx, normIsbn(isbnKnown))).covers); } catch {}
+  }
+  const it = /ital/i.test(ed.lingua || '') ? '&langRestrict=it' : '';
+  const q = `intitle:${want.serie} ${want.titolo || want.n}`;
+  const gb = await getJson(ctx, `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=20&printType=books${it}${gbKey(ctx)}`);
+  for (const x of gb?.items || []) {
+    const v = x.volumeInfo || {};
+    const img = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail;
+    if (img && matches({ title: v.title, subtitle: v.subtitle, publisher: v.publisher }, want)) tries.push(https(img));
+  }
+  if (!tries.length) {
+    const ol = await getJson(ctx, `https://openlibrary.org/search.json?title=${encodeURIComponent(want.serie + ' ' + (want.titolo || want.n))}&limit=10&fields=title,subtitle,cover_i,publisher`);
+    for (const d of ol?.docs || []) {
+      if (d.cover_i && matches({ title: d.title, subtitle: d.subtitle, publisher: (d.publisher || [])[0] }, want)) tries.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`);
+    }
+  }
+  for (const url of tries.slice(0, 3)) {
+    const img = await download(ctx, url);
+    if (img) return json({ cover: await save(ctx, c, img.mime, img.b64, img.source) });
+  }
+  return json({ cover: null });
+}

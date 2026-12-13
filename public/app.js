@@ -3,6 +3,15 @@
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.1', date: '2026-12-13', title: 'Copertine in un colpo',
+    groups: [
+      ['Copertine', [
+        'Nuovo pulsante «Cerca copertine» in ogni edizione: cerca da solo la copertina di tutti i volumi che non ce l\'hanno.',
+        'Tiene solo le copertine con stessa serie, stesso numero ed editore; per le altre usa «Cerca copertina» nel volume o scatta una foto.',
+      ]],
+    ],
+  },
+  {
     version: '1.0', date: '2026-12-13', title: 'Prima versione online',
     groups: [
       ['Libreria', [
@@ -153,7 +162,7 @@ function vEd() {
   const e = S.ed[UI.ed], o = S.opere[e.opera] || { nome: 'Serie' }, p = prog(e), c = hex(e.colore), k = inkOn(c), it = isItems(e);
   const unit = e.tipo === 'mondo' ? 'lingue' : it ? 'volumi' : 'usciti';
   let h = `<section class="edhero" style="background:${c};color:${k}"><div class="wrap"><button class="back" data-a="back" style="color:inherit">‹ ${esc(o.nome)}</button><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><p class="big">Ne hai <b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</p>${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div></section>
-  <div class="wrap"><div class="tools">${it ? `<button class="btn pri" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : 'Volume'}</button>` : '<button class="btn pri" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button><span class="sp"></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button><button class="btn" data-a="lay">${UI.lay === 'list' ? 'Vista griglia' : 'Vista lista'}</button></div>
+  <div class="wrap"><div class="tools">${it ? `<button class="btn pri" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : 'Volume'}</button>` : '<button class="btn pri" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button>${nums(e).length ? '<button class="btn" data-a="autocv">Cerca copertine</button>' : ''}<span class="sp"></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button><button class="btn" data-a="lay">${UI.lay === 'list' ? 'Vista griglia' : 'Vista lista'}</button></div>
   ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
   const ns = nums(e);
   if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
@@ -287,6 +296,28 @@ async function doSearch(q) {
     const list = results.map((r) => ({ ...r, thumb: safeThumb(r.thumb) })).filter((r) => r.thumb);
     box.innerHTML = list.length ? list.map((r) => `<button class="rc" data-a="pick" data-u="${esc(r.thumb)}"><img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"><b>${esc(r.title)}</b><span class="mut">${esc([r.publisher, r.date].filter(Boolean).join(' · '))}</span></button>`).join('') : '<p class="small">Nessuna copertina trovata: prova con altre parole (per esempio il titolo e il numero) o scatta una foto.</p>';
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
+// Cerca le copertine di tutti i volumi dell'edizione che non ce l'hanno, una per volta
+async function autoCovers() {
+  const e = S.ed[UI.ed];
+  const todo = nums(e).filter((n) => !S.cover[e.id + '_' + n]);
+  if (!todo.length) { note('Tutti i volumi hanno già la copertina.'); return; }
+  const job = { k: 'auto', stop: false };
+  UI.sh = job;
+  let found = 0, done = 0;
+  openSheet('Cerca copertine', `<p>Cerco la copertina di ${todo.length} volumi che non ce l'hanno. Tengo solo quelle con stessa serie, stesso numero ed editore: le altre restano da fare a mano.</p><p><b id="apr">0 su ${todo.length}</b> · <span id="afd">trovate 0</span></p><button class="btn" data-a="astop">Ferma</button>`);
+  for (const n of todo) {
+    if (UI.sh !== job || job.stop) break;
+    const id = e.id + '_' + n;
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/auto`, {}); if (r.cover) { S.cover[id] = r.cover; found++; render(); } } catch {}
+    done++;
+    if (UI.sh !== job) break;
+    $('#apr').textContent = `${done} su ${todo.length}`;
+    $('#afd').textContent = `trovate ${found}`;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  if (UI.sh === job) $('#shB').innerHTML = `<p>Fatto: ${found === 1 ? "1 copertina trovata" : found + " copertine trovate"} su ${done} volumi cercati.</p>${found < done ? '<p class="small">Per gli altri apri il volume e usa «Cerca copertina» (puoi scegliere tu tra i risultati) oppure scatta una foto. Se ne vedi una sbagliata, aprila e cambiala.</p>' : ''}<button class="btn pri" data-a="close">Chiudi</button>`;
 }
 
 // ---------- scanner ----------
@@ -503,6 +534,8 @@ document.addEventListener('click', async (ev) => {
     case 'close': closeSheet(); break;
     case 'scan': scan(); break;
     case 'cfind': findCover(); break;
+    case 'autocv': autoCovers(); break;
+    case 'astop': if (UI.sh?.k === 'auto') UI.sh.stop = true; b.textContent = 'Mi fermo…'; break;
     case 'backvol': UI.sh = { k: 'vol', n: UI.sh.n }; drawVol(); break;
     case 'pick': {
       const n = UI.sh.n, id = e.id + '_' + n;

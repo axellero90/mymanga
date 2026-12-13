@@ -37,6 +37,7 @@ async function step(name, fn) {
 const me = client(), anon = client(), other = client();
 const ok = (r) => { assert.ok(r.status < 300, `${r.status} ${JSON.stringify(r.data)}`); return r.data; };
 const all = async () => ok(await me('GET', '/api/all'));
+const calls = () => JSON.parse(fs.readFileSync(path.join(dir, 'calls.json'), 'utf8'));
 const JPG = 'data:image/jpeg;base64,' + Buffer.from(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])).toString('base64');
 
 console.log('MyManga — test dei flussi');
@@ -134,6 +135,15 @@ await step('cerca copertina: siti non consentiti e reindirizzamenti verso altri 
   assert.equal((await me('POST', '/api/cover/op-blu_5/fetch', { url: 'http://books.google.com/x' })).status, 400);
   assert.equal((await me('POST', '/api/cover/op-blu_5/fetch', { url: 'https://covers.openlibrary.org/b/id/666-M.jpg' })).status, 404);
   assert.equal((await me('POST', '/api/cover/op-blu_5/fetch', { isbn: '9780000000002' })).status, 404);
+});
+
+await step('copertine automatiche: prende solo il volume giusto (numero, edizione, editore)', async () => {
+  const r = ok(await me('POST', '/api/cover/dd-jpop_3/auto', {}));
+  assert.ok(r.cover, 'Dandadan 3 trovato');
+  assert.ok(calls().some((u) => u.includes('id=D3')) && !calls().some((u) => u.includes('id=D30')));
+  assert.equal(ok(await me('POST', '/api/cover/op-blu_7/auto', {})).cover, null, 'una New Edition non va bene per la blu');
+  assert.equal(ok(await me('POST', '/api/cover/op-new_9/auto', {})).cover, null, 'nessun risultato → nessuna copertina');
+  assert.equal((await me('POST', '/api/cover/nessuna_1/auto', {})).status, 404);
 });
 
 await step('backup: scarica, ripristina (anche il formato della prima versione) e torna uguale', async () => {
