@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.6', date: '2026-12-14', title: 'Variant italiane',
+    groups: [['One Piece', ['Variant: aggiunte, se mancavano, le Celebration Edition dei vol. 98, 99 e 100, la Variant Cover del 111 e la Limited Edition del 114.']]],
+  },
+  {
     version: '1.7.5', date: '2026-12-14', title: 'One Piece Gold',
     groups: [['One Piece', ['Variant: aggiunta la 20th Anniversary Limited Edition - Gold del vol. 1 (Lucca 2017), accanto alla Silver.']]],
   },
