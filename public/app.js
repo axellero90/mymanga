@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.5.3', date: '2026-12-13', title: 'Copertine Oscar Ink',
+    groups: [
+      ['Io sono One Piece', [
+        'Inseriti i codici di tutti i volumi Oscar Ink e dei vol. 2 e 3 della prima edizione: con «Copertine» arriva la copertina giusta di ogni edizione.',
+        'Tolte le copertine sbagliate dei vol. 2 e 3 Oscar Ink (erano della prima edizione).',
+      ]],
+    ],
+  },
+  {
     version: '1.5.2', date: '2026-12-13', title: 'Codice per volume',
     groups: [
       ['Copertine', [

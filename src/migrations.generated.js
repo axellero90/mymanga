@@ -15,5 +15,9 @@ export default [
  {
   "name": "0004_isbn_volumi.sql",
   "sql": "-- MyManga — codice (ISBN) conosciuto per volume: Io sono One Piece – Oscar Ink, vol. 1\nUPDATE edizioni SET data = json_set(data, '$.isbns', json('{\"1\":\"9788804792154\"}'))\nWHERE id = 'op-iosono-ink' AND json_extract(data, '$.isbns') IS NULL;\n"
+ },
+ {
+  "name": "0005_isbn_io_sono_one_piece.sql",
+  "sql": "-- MyManga — codici dei volumi di \"Io sono One Piece\" (prima edizione cartonata e Oscar Ink in brossura)\nUPDATE edizioni SET data = json_set(data, '$.isbns', json('{\"1\":\"9788804792154\",\"2\":\"9788804802273\",\"3\":\"9788804812227\"}'))\nWHERE id = 'op-iosono-ink';\nUPDATE edizioni SET data = json_set(data, '$.isbns', json_patch(COALESCE(json_extract(data, '$.isbns'), '{}'), '{\"2\":\"9788804717102\",\"3\":\"9788804721512\"}'))\nWHERE id = 'op-iosono';\n-- le copertine dei vol. 2 e 3 Oscar Ink trovate in automatico erano quelle della prima edizione: si tolgono (le foto restano)\nDELETE FROM covers WHERE id IN ('op-iosono-ink_2', 'op-iosono-ink_3') AND COALESCE(source, '') NOT IN ('foto', 'backup');\n"
  }
 ];
