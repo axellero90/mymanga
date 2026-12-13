@@ -112,7 +112,7 @@ await step('codice a barre: dati del libro da Open Library e Google Books, codic
   assert.equal(i.found, true);
   assert.equal(i.publisher, 'Star Comics');
   assert.match(i.title, /One piece/);
-  assert.ok(i.covers[0].startsWith('https://covers.openlibrary.org/'));
+  assert.ok(i.covers[0].startsWith('https://img2.libreriauniversitaria.it/') && i.covers.some((u) => u.startsWith('https://covers.openlibrary.org/b/id/')));
   assert.ok(i.covers.some((u) => u.startsWith('https://books.google.com/') && !u.includes('edge=curl')));
   const p = ok(await me('GET', '/api/isbn/9771234567003'));
   assert.equal(p.found, false);
@@ -193,6 +193,18 @@ await step('variant: elenco da AnimeClick e copertina di ogni variant', async ()
   assert.ok(cv.find((c) => c.id === 'op-spinoff_1') && !cv.find((c) => c.id === 'op-var_2'));
   assert.equal((await me('POST', '/api/cover/op-var_2/move', { to: '../x' })).status, 400);
   assert.ok(d.edizioni.length >= 12);
+});
+
+await step('Io sono One Piece: due edizioni da 3 volumi; copertina dal codice via Libreria Universitaria', async () => {
+  const d = await all();
+  assert.equal(d.edizioni.find((e) => e.id === 'op-iosono').usciti, 3);
+  assert.equal(d.edizioni.find((e) => e.id === 'op-iosono-ink').usciti, 3);
+  assert.ok(!d.edizioni.find((e) => e.id === 'op-speciali').items.some((i) => /Io sono/.test(i.t)));
+  const i = ok(await me('GET', '/api/isbn/9788804792154'));
+  assert.equal(i.lu, true);
+  assert.equal(i.covers[0], 'https://img2.libreriauniversitaria.it/BIT/500/215/9788804792154.jpg');
+  const r = ok(await me('POST', '/api/cover/op-iosono-ink_1/fetch', { isbn: '9788804792154' }));
+  assert.equal(r.cover.source, 'img2.libreriauniversitaria.it');
 });
 
 await step('backup: scarica, ripristina (anche il formato della prima versione) e torna uguale', async () => {

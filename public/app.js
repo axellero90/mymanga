@@ -5,6 +5,17 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.5.1', date: '2026-12-13', title: 'Io sono One Piece',
+    groups: [
+      ['One Piece', [
+        '«Io sono One Piece» e «Io sono One Piece – Oscar Ink» ora sono due edizioni da 3 volumi ciascuna, non più due libri tra i volumi speciali.',
+      ]],
+      ['Copertine', [
+        'Per i libri italiani la copertina si cerca anche su Libreria Universitaria a partire dal codice a barre: scansionando un volume arriva quasi sempre.',
+      ]],
+    ],
+  },
+  {
     version: '1.5', date: '2026-12-13', title: 'Foto delle copertine ritagliate',
     groups: [
       ['Copertine', [
@@ -123,7 +134,7 @@ const inkOn = (c) => { c = hex(c); const r = parseInt(c.slice(1, 3), 16), g = pa
 const eur = (n) => (+n || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
 const note = (t) => { $('#note').textContent = t || ''; if (t) { clearTimeout(note.t); note.t = setTimeout(() => { if ($('#note').textContent === t) $('#note').textContent = ''; }, 6000); } };
 // anteprime dalla ricerca: solo da siti noti
-const safeThumb = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(books\.google\.com|googleusercontent\.com|covers\.openlibrary\.org|archive\.org)$/.test(x.hostname) ? x.href : ''; } catch { return ''; } };
+const safeThumb = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(books\.google\.com|googleusercontent\.com|covers\.openlibrary\.org|archive\.org|img2\.libreriauniversitaria\.it)$/.test(x.hostname) ? x.href : ''; } catch { return ''; } };
 
 async function api(method, url, body) {
   const headers = { 'x-requested-with': 'mymanga' };
@@ -779,7 +790,7 @@ async function saveAdd(d) {
   render(); scrollTo(0, 0);
   note(`Aggiunto: ${e.nome} · ${label(S.ed[e.id], n)}`);
   const id = e.id + '_' + n;
-  if (!S.cover[id] && info.found) {
+  if (!S.cover[id] && (info.found || info.lu)) {
     try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/fetch`, { isbn: info.isbn }); S.cover[id] = r.cover; render(); }
     catch { note(`Aggiunto: ${e.nome} · ${label(S.ed[e.id], n)}. Copertina non trovata: aprilo e usa «Cerca copertina».`); }
   }

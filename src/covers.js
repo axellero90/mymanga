@@ -13,7 +13,7 @@ export function allowedHost(u) {
   try { url = new URL(u); } catch { return false; }
   if (url.protocol !== 'https:') return false;
   const h = url.hostname;
-  return h === 'www.animeclick.it' || h === 'animeclick.it' || h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org');
+  return h === 'img2.libreriauniversitaria.it' || h === 'www.animeclick.it' || h === 'animeclick.it' || h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org');
 }
 
 const doFetch = (ctx) => ctx.env.FETCH || fetch;
@@ -69,7 +69,11 @@ async function fromGoogle(ctx, isbn) {
 
 export async function lookupIsbn(ctx, isbn) {
   const cached = await ctx.db.prepare("SELECT data FROM isbn_cache WHERE isbn = ? AND fetched_at > datetime('now', '-30 days')").bind(isbn).first('data');
-  if (cached) return JSON.parse(cached);
+  if (cached) {
+    const c = JSON.parse(cached);
+    // risposte salvate prima che ci fosse Libreria Universitaria: per i libri italiani si richiedono
+    if (!(/^97[89]88/.test(isbn) && c.lu === undefined)) return c;
+  }
   let out;
   if (/^977/.test(isbn) || isbn.length < 10) {
     // codice da edicola (periodico): non indica il volume, le banche dati dei libri non lo conoscono
@@ -77,11 +81,13 @@ export async function lookupIsbn(ctx, isbn) {
   } else {
     const [ol, gb] = await Promise.all([fromOpenLibrary(ctx, isbn), fromGoogle(ctx, isbn)]);
     const a = gb || {}, b = ol || {};
+    // libri italiani (978-88…): anche la copertina di Libreria Universitaria, che si ricava dall'ISBN
+    const lu = /^97[89]88\d{8}$/.test(isbn) ? [`https://img2.libreriauniversitaria.it/BIT/500/${isbn.slice(9, 12)}/${isbn}.jpg`] : [];
     out = {
-      isbn, found: !!(ol || gb),
+      isbn, found: !!(ol || gb), lu: lu.length > 0,
       title: a.title || b.title || null, authors: a.authors || [], publisher: a.publisher || b.publisher || null,
       date: a.date || b.date || null, pages: a.pages || b.pages || null,
-      covers: [...(b.covers || []), ...(a.covers || []), `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`],
+      covers: [...lu, ...(b.covers || []), ...(a.covers || []), `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`],
     };
   }
   await ctx.db.prepare("INSERT INTO isbn_cache (isbn, data, fetched_at) VALUES (?,?, datetime('now')) ON CONFLICT(isbn) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at")

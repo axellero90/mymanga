@@ -48,7 +48,7 @@ const SECURITY_HEADERS = {
   'permissions-policy': 'camera=(self), geolocation=(), microphone=()',
 };
 // immagini delle anteprime nella ricerca copertine (Google Books, Open Library); lettore di codici a barre di riserva da jsDelivr
-const PAGE_CSP = "default-src 'self'; img-src 'self' data: blob: https://books.google.com https://*.googleusercontent.com https://covers.openlibrary.org https://archive.org https://*.archive.org; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const PAGE_CSP = "default-src 'self'; img-src 'self' data: blob: https://img2.libreriauniversitaria.it https://books.google.com https://*.googleusercontent.com https://covers.openlibrary.org https://archive.org https://*.archive.org; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 function withHeaders(res, extra) {
   const r = new Response(res.body, res);

@@ -54,6 +54,8 @@ export async function mockFetch(input, init = {}) {
   if (h === 'www.animeclick.it' && p.startsWith('/manga/')) return new Response('nope', { status: 404 });
   if (h === 'www.animeclick.it' && p.endsWith('3112147.jpg')) return new Response('not found', { status: 404 });
   if (h === 'www.animeclick.it') return new Response(jpeg(8000), { headers: { 'content-type': 'image/jpeg' } });
+  if (h === 'img2.libreriauniversitaria.it' && p === '/BIT/500/215/9788804792154.jpg') return new Response(jpeg(9000), { headers: { 'content-type': 'image/jpeg' } });
+  if (h === 'img2.libreriauniversitaria.it') return new Response('nf', { status: 404 });
   if (h === 'ia800100.us.archive.org') return new Response(jpeg(7000), { headers: { 'content-type': 'image/jpeg' } });
   if (h === 'books.google.com') return new Response(jpeg(5000), { headers: { 'content-type': 'image/jpeg' } });
   if (h === 'covers.openlibrary.org') return new Response('not found', { status: 404 });
