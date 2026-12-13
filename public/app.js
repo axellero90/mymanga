@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.8', date: '2026-12-14', title: 'Finestre ferme',
+    groups: [['Correzioni', ['Con una finestra aperta (Novità, un volume, impostazioni…) o una copertina ingrandita, la pagina sotto resta ferma: scorre solo la finestra.']]],
+  },
+  {
     version: '1.7.7', date: '2026-12-14', title: 'Più copie dello stesso volume',
     groups: [['Volume', [
       'Nuovo campo «Copie» in ogni versione che hai: se hai due copie dello stesso volume scrivi 2.',
@@ -606,7 +610,7 @@ function peek(e, n) {
   const p = $('#peek');
   p.className = own ? '' : 'off';
   p.innerHTML = `${coverHtml(e, n)}<div class="cap"><h3>${esc(o.nome || '')}</h3><p>${esc(e.nome)} · ${esc(it ? it.t : 'Volume ' + n)}</p><p>${own ? 'Ce l\'hai' + (cs.some((c) => c.letto) ? ' · letto' : ' · da leggere') + (cs.length > 1 ? ' · ' + cs.length + ' versioni' : '') : wants(e, n) ? 'Nella wishlist' : 'Non ce l\'hai'}</p></div>`;
-  p.hidden = false;
+  p.hidden = false; syncLock();
   try { navigator.vibrate?.(12); } catch {}
 }
 let press = null, pressFired = false;
@@ -622,7 +626,7 @@ document.addEventListener('pointercancel', endPress);
 document.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.cv')) ev.preventDefault(); });
 // dopo l'anteprima il dito si alza: quel tocco non deve aprire il volume
 document.addEventListener('click', (ev) => { if (pressFired) { pressFired = false; ev.stopPropagation(); ev.preventDefault(); } }, true);
-$('#peek').addEventListener('click', () => { $('#peek').hidden = true; });
+$('#peek').addEventListener('click', () => { $('#peek').hidden = true; syncLock(); });
 
 // ======================= accesso =======================
 let ME = null;
@@ -648,10 +652,17 @@ async function boot() {
 }
 
 // ======================= foglio in basso =======================
-function openSheet(t, html) { $('#shT').textContent = t; $('#shB').innerHTML = html; $('#sheet').hidden = false; }
+// con una finestra o un'anteprima aperta la pagina sotto non deve scorrere (su iPhone serve bloccare il body)
+let lockY = null;
+function syncLock() {
+  const open = !$('#sheet').hidden || !$('#peek').hidden, b = document.body.style;
+  if (open && lockY === null) { lockY = scrollY; Object.assign(b, { position: 'fixed', top: -lockY + 'px', left: '0', right: '0' }); }
+  else if (!open && lockY !== null) { const y = lockY; lockY = null; Object.assign(b, { position: '', top: '', left: '', right: '' }); scrollTo(0, y); }
+}
+function openSheet(t, html) { const was = $('#sheet').hidden; $('#shT').textContent = t; $('#shB').innerHTML = html; $('#sheet').hidden = false; syncLock(); if (was) $('#sheet .shc').scrollTop = 0; }
 function closeSheet() {
   if (camStop) { try { camStop(); } catch {} camStop = null; }
-  $('#sheet').hidden = true; UI.sh = null; UI.del = false;
+  $('#sheet').hidden = true; UI.sh = null; UI.del = false; syncLock();
 }
 
 function versions(e, n) {
