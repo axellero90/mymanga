@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>MyManga</title>
+  <meta name="description" content="La libreria dei miei manga: edizioni, volumi, variant e copertine">
+  <meta name="theme-color" content="#151515">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MyManga">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/favicon-64.png" type="image/png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top" id="top" hidden><h1>My<span>Manga</span></h1><p class="ct" id="ct"></p><button class="btn pri scan" data-a="scan" aria-label="Scansiona un codice a barre">Scansiona</button></header>
+  <p id="note" role="status"></p>
+  <div id="search" hidden><input type="search" id="q" placeholder="Cerca una serie o un autore" aria-label="Cerca una serie o un autore"></div>
+  <main id="view"><p class="wrap load">Caricamento…</p></main>
+  <nav id="nav" aria-label="Sezioni" hidden><a href="#libreria">Libreria</a><a href="#mancanti">Mancanti</a><a href="#statistiche">Statistiche</a><a href="#altro">Altro</a></nav>
+  <div id="sheet" hidden><div class="shc" role="dialog" aria-modal="true" aria-labelledby="shT"><div class="shh"><h3 id="shT"></h3><button class="x" data-a="close" aria-label="Chiudi">×</button></div><div id="shB"></div></div></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

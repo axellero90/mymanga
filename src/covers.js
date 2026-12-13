@@ -1,0 +1,208 @@
+// MyManga — copertine e ricerca dei dati di un libro dal codice a barre (ISBN).
+// Fonti: Open Library e Google Books. Le immagini scaricate si salvano nel database,
+// così l'app le mostra anche se un giorno la fonte cambia.
+import { bad, notFound, json, readJson, HttpError } from './lib.js';
+import { checkId } from './library.js';
+
+const MAX_IMG = 900_000; // byte
+const IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// Solo questi siti possono essere usati per scaricare copertine (protezione: il Worker non va su indirizzi qualsiasi)
+export function allowedHost(u) {
+  let url;
+  try { url = new URL(u); } catch { return false; }
+  if (url.protocol !== 'https:') return false;
+  const h = url.hostname;
+  return h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org');
+}
+
+const doFetch = (ctx) => ctx.env.FETCH || fetch;
+const UA = { 'user-agent': 'MyManga/1.0 (collezione personale)' };
+
+async function getJson(ctx, url) {
+  try {
+    const r = await doFetch(ctx)(url, { headers: { accept: 'application/json', ...UA } });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+// ---------- ISBN ----------
+export function normIsbn(v) {
+  const s = String(v || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+  if (!/^(\d{9}[\dX]|\d{13}|\d{8}|\d{12})$/.test(s)) throw bad('Codice non valido: servono 10 o 13 cifre');
+  return s;
+}
+
+const https = (u) => (u ? String(u).replace(/^http:/, 'https:').replace('&edge=curl', '') : null);
+
+async function fromOpenLibrary(ctx, isbn) {
+  const d = await getJson(ctx, `https://openlibrary.org/isbn/${isbn}.json`);
+  if (!d || !d.title) return null;
+  return {
+    title: [d.title, d.subtitle].filter(Boolean).join(' – '),
+    publisher: Array.isArray(d.publishers) ? d.publishers[0] : null,
+    date: d.publish_date || null,
+    pages: d.number_of_pages || null,
+    covers: (d.covers || []).filter((c) => c > 0).slice(0, 2).map((c) => `https://covers.openlibrary.org/b/id/${c}-M.jpg`),
+  };
+}
+
+function gbKey(ctx) {
+  return ctx.env.GOOGLE_BOOKS_KEY ? `&key=${encodeURIComponent(ctx.env.GOOGLE_BOOKS_KEY)}` : '';
+}
+
+async function fromGoogle(ctx, isbn) {
+  const d = await getJson(ctx, `https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}${gbKey(ctx)}`);
+  const v = d?.items?.[0]?.volumeInfo;
+  if (!v) return null;
+  const img = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail;
+  return {
+    title: [v.title, v.subtitle].filter(Boolean).join(' – '),
+    authors: v.authors || [],
+    publisher: v.publisher || null,
+    date: v.publishedDate || null,
+    pages: v.pageCount || null,
+    covers: img ? [https(img)] : [],
+  };
+}
+
+export async function lookupIsbn(ctx, isbn) {
+  const cached = await ctx.db.prepare("SELECT data FROM isbn_cache WHERE isbn = ? AND fetched_at > datetime('now', '-30 days')").bind(isbn).first('data');
+  if (cached) return JSON.parse(cached);
+  let out;
+  if (/^977/.test(isbn) || isbn.length < 10) {
+    // codice da edicola (periodico): non indica il volume, le banche dati dei libri non lo conoscono
+    out = { isbn, found: false, periodical: true, covers: [] };
+  } else {
+    const [ol, gb] = await Promise.all([fromOpenLibrary(ctx, isbn), fromGoogle(ctx, isbn)]);
+    const a = gb || {}, b = ol || {};
+    out = {
+      isbn, found: !!(ol || gb),
+      title: a.title || b.title || null, authors: a.authors || [], publisher: a.publisher || b.publisher || null,
+      date: a.date || b.date || null, pages: a.pages || b.pages || null,
+      covers: [...(b.covers || []), ...(a.covers || []), `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`],
+    };
+  }
+  await ctx.db.prepare("INSERT INTO isbn_cache (isbn, data, fetched_at) VALUES (?,?, datetime('now')) ON CONFLICT(isbn) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at")
+    .bind(isbn, JSON.stringify(out)).run();
+  return out;
+}
+
+export async function isbn(ctx) {
+  return json(await lookupIsbn(ctx, normIsbn(ctx.params.isbn)));
+}
+
+// Ricerca libera (titolo, numero, editore) per scegliere una copertina quando l'ISBN non c'è
+export async function search(ctx) {
+  const q = String(ctx.url.searchParams.get('q') || '').trim().slice(0, 120);
+  if (q.length < 2) throw bad('Scrivi cosa cercare');
+  const [gb, ol] = await Promise.all([
+    getJson(ctx, `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=20&printType=books${gbKey(ctx)}`),
+    getJson(ctx, `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=12&fields=title,cover_i,isbn,publisher,first_publish_year`),
+  ]);
+  const out = [];
+  for (const it of gb?.items || []) {
+    const v = it.volumeInfo || {};
+    const img = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail;
+    if (!img) continue;
+    const isbn13 = (v.industryIdentifiers || []).find((x) => x.type === 'ISBN_13')?.identifier || null;
+    out.push({ title: [v.title, v.subtitle].filter(Boolean).join(' – '), publisher: v.publisher || '', date: v.publishedDate || '', isbn: isbn13, thumb: https(img), source: 'Google Books' });
+  }
+  for (const d of ol?.docs || []) {
+    if (!d.cover_i) continue;
+    out.push({ title: d.title || '', publisher: (d.publisher || [])[0] || '', date: d.first_publish_year ? String(d.first_publish_year) : '', isbn: (d.isbn || []).find((x) => x.length === 13) || null, thumb: `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`, source: 'Open Library' });
+  }
+  return json({ results: out.slice(0, 30) });
+}
+
+// ---------- copertine salvate ----------
+function coverId(id) {
+  checkId(id, 'Copertina');
+  const i = id.lastIndexOf('_');
+  const n = Number(id.slice(i + 1));
+  if (i < 1 || !Number.isInteger(n) || n < 1) throw bad('Copertina non valida');
+  return { id, ed: id.slice(0, i), n };
+}
+
+async function save(ctx, c, mime, b64, source) {
+  await ctx.db.prepare(`INSERT INTO covers (id, ed, n, mime, b64, source, updated_at) VALUES (?,?,?,?,?,?, datetime('now'))
+    ON CONFLICT(id) DO UPDATE SET mime = excluded.mime, b64 = excluded.b64, source = excluded.source, updated_at = excluded.updated_at`)
+    .bind(c.id, c.ed, c.n, mime, b64, source).run();
+  return ctx.db.prepare('SELECT id, ed, n, source, updated_at FROM covers WHERE id = ?').bind(c.id).first();
+}
+
+function toB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export function parseDataUrl(v) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(v || ''));
+  if (!m) throw bad('Immagine non valida');
+  if (m[2].length * 0.75 > MAX_IMG) throw bad('Immagine troppo grande');
+  return { mime: m[1], b64: m[2] };
+}
+
+export async function getCover(ctx) {
+  const { id } = coverId(ctx.params.id);
+  const r = await ctx.db.prepare('SELECT mime, b64 FROM covers WHERE id = ?').bind(id).first();
+  if (!r) throw notFound('Copertina non trovata');
+  const bin = atob(r.b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  // l'indirizzo cambia a ogni nuova copertina (?v=…), quindi si può tenere in memoria a lungo
+  return new Response(bytes, { headers: { 'content-type': r.mime, 'cache-control': 'private, max-age=31536000, immutable' } });
+}
+
+// Foto caricata dal telefono (già rimpicciolita dall'app)
+export async function putCover(ctx) {
+  const c = coverId(ctx.params.id);
+  const { mime, b64 } = parseDataUrl((await readJson(ctx.req)).data);
+  return json({ cover: await save(ctx, c, mime, b64, 'foto') });
+}
+
+export async function deleteCover(ctx) {
+  const { id } = coverId(ctx.params.id);
+  await ctx.db.prepare('DELETE FROM covers WHERE id = ?').bind(id).run();
+  return json({ ok: true });
+}
+
+// Scarica un'immagine da un sito consentito, seguendo i reindirizzamenti solo verso siti consentiti
+async function download(ctx, url) {
+  let u = url;
+  for (let hop = 0; hop < 4; hop++) {
+    if (!allowedHost(u)) return null;
+    let r;
+    try { r = await doFetch(ctx)(u, { redirect: 'manual', headers: UA }); } catch { return null; }
+    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { u = new URL(r.headers.get('location'), u).href; continue; }
+    if (!r.ok) return null;
+    const mime = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!IMG_TYPES.includes(mime)) return null;
+    const buf = await r.arrayBuffer();
+    // le immagini minuscole sono quasi sempre "copertina non disponibile"
+    if (buf.byteLength < 2500 || buf.byteLength > MAX_IMG) return null;
+    return { mime, b64: toB64(buf), source: new URL(url).hostname };
+  }
+  return null;
+}
+
+// Cerca e salva la copertina di un volume: da un indirizzo scelto nella ricerca, oppure dall'ISBN
+export async function fetchCover(ctx) {
+  const c = coverId(ctx.params.id);
+  const b = await readJson(ctx.req);
+  let list = [];
+  if (b.url) {
+    if (!allowedHost(b.url)) throw bad('Sito non consentito per le copertine');
+    list = [b.url];
+  } else if (b.isbn) {
+    const info = await lookupIsbn(ctx, normIsbn(b.isbn));
+    list = info.covers || [];
+  } else throw bad("Serve l'ISBN o un'immagine scelta");
+  for (const url of list) {
+    const img = await download(ctx, url);
+    if (img) return json({ cover: await save(ctx, c, img.mime, img.b64, img.source) });
+  }
+  throw new HttpError(404, 'Nessuna copertina trovata per questo volume');
+}

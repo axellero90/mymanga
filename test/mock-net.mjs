@@ -1,0 +1,31 @@
+// Rete finta per i test (MOCK_NET=1): risponde come Open Library e Google Books, senza uscire su internet.
+const jpeg = (size = 6000) => {
+  const b = new Uint8Array(size);
+  b.set([0xff, 0xd8, 0xff, 0xe0]);
+  return b;
+};
+const js = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
+export const calls = [];
+
+export async function mockFetch(input, init = {}) {
+  const url = new URL(typeof input === 'string' ? input : input.url);
+  calls.push(url.href);
+  const h = url.hostname, p = url.pathname;
+  if (h === 'openlibrary.org' && p === '/isbn/9788822600011.json') return js({ title: 'One piece', subtitle: 'Vol. 12', publishers: ['Star Comics'], covers: [123] });
+  if (h === 'openlibrary.org' && p.startsWith('/isbn/')) return js({ error: 'notfound' }, 404);
+  if (h === 'www.googleapis.com' && url.searchParams.get('q') === 'isbn:9788822600011') {
+    return js({ items: [{ volumeInfo: { title: 'One piece', subtitle: 'Vol. 12', authors: ['Eiichiro Oda'], publisher: 'Star Comics', publishedDate: '2002', imageLinks: { thumbnail: 'http://books.google.com/books/content?id=AAA&printsec=frontcover&img=1&zoom=1&edge=curl' } } }] });
+  }
+  if (h === 'www.googleapis.com') {
+    const q = url.searchParams.get('q') || '';
+    if (q.startsWith('isbn:')) return js({ totalItems: 0 });
+    return js({ items: [{ volumeInfo: { title: 'Dandadan', subtitle: '3', publisher: 'J-POP', imageLinks: { thumbnail: 'http://books.google.com/books/content?id=DDD&img=1' }, industryIdentifiers: [{ type: 'ISBN_13', identifier: '9788834900000' }] } }] });
+  }
+  if (h === 'openlibrary.org' && p === '/search.json') return js({ docs: [{ title: 'Dandadan 3', cover_i: 456, isbn: ['9788834900000'] }] });
+  if (h === 'covers.openlibrary.org' && p === '/b/id/123-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://ia800100.us.archive.org/view/123.jpg' } });
+  if (h === 'covers.openlibrary.org' && p === '/b/id/666-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://evil.example/x.jpg' } });
+  if (h === 'ia800100.us.archive.org') return new Response(jpeg(7000), { headers: { 'content-type': 'image/jpeg' } });
+  if (h === 'books.google.com') return new Response(jpeg(5000), { headers: { 'content-type': 'image/jpeg' } });
+  if (h === 'covers.openlibrary.org') return new Response('not found', { status: 404 });
+  throw new Error('Rete finta: indirizzo non previsto ' + url.href);
+}

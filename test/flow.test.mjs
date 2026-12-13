@@ -1,0 +1,175 @@
+// Test end-to-end delle API: avvia il server locale su un database vuoto (con rete finta) e prova i flussi principali.
+// Uso: npm test
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-test-'));
+const PORT = 8900 + Math.floor(Math.random() * 90);
+const BASE = `http://localhost:${PORT}`;
+const srv = spawn(process.execPath, ['dev/server.mjs'], { env: { ...process.env, PORT, DATA_DIR: dir, MOCK_NET: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let srvErr = '';
+srv.stderr.on('data', (d) => (srvErr += d));
+await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('in esecuzione') && r()));
+
+function client() {
+  let cookie = '';
+  return async function call(method, url, body, extraHeaders = {}) {
+    const headers = { 'x-requested-with': 'mymanga', cookie, ...extraHeaders };
+    let payload;
+    if (body !== undefined) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body); }
+    const res = await fetch(BASE + url, { method, headers, body: payload });
+    const sc = res.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0];
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer());
+    return { status: res.status, data, headers: res.headers };
+  };
+}
+
+let passed = 0;
+async function step(name, fn) {
+  try { await fn(); passed++; console.log('  ✓ ' + name); }
+  catch (e) { console.error('  ✗ ' + name + '\n    ' + e.stack); console.error(srvErr.slice(-1500)); srv.kill(); process.exit(1); }
+}
+const me = client(), anon = client(), other = client();
+const ok = (r) => { assert.ok(r.status < 300, `${r.status} ${JSON.stringify(r.data)}`); return r.data; };
+const all = async () => ok(await me('GET', '/api/all'));
+const JPG = 'data:image/jpeg;base64,' + Buffer.from(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])).toString('base64');
+
+console.log('MyManga — test dei flussi');
+
+await step('primo avvio: crea l\'accesso una sola volta e carica il catalogo di partenza', async () => {
+  assert.equal((await anon('GET', '/api/setup-status')).data.needsSetup, true);
+  ok(await me('POST', '/api/setup', { first_name: 'Axel', email: 'axel@test.it', password: 'Password123' }));
+  assert.equal((await other('POST', '/api/setup', { first_name: 'X', email: 'x@y.it', password: 'Password123' })).status, 403);
+  const d = await all();
+  assert.equal(d.opere.length, 4);
+  assert.ok(d.edizioni.find((e) => e.id === 'op-blu' && e.usciti === 114 && e.extra.length === 2));
+  assert.equal(d.copie.filter((c) => c.ed === 'op-mondo' && c.own).length, 6);
+});
+
+await step('senza accesso o da altri siti le richieste vengono bloccate', async () => {
+  assert.equal((await anon('GET', '/api/all')).status, 401);
+  assert.equal((await anon('GET', '/api/cover/op-blu_1')).status, 401);
+  assert.equal((await me('PUT', '/api/doc/copie/x_1_regolare', { ed: 'x', n: 1, v: 'Regolare' }, { 'x-requested-with': '' })).status, 403);
+  assert.equal((await me('PUT', '/api/doc/copie/x_1_regolare', { ed: 'x', n: 1, v: 'Regolare' }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await me('PUT', '/api/doc/utenti/x', { a: 1 })).status, 404);
+  assert.equal((await me('PUT', '/api/doc/copie/..%2Fx', { ed: 'x', n: 1, v: 'R' })).status, 400);
+});
+
+await step('login: password sbagliata rifiutata, giusta accettata', async () => {
+  assert.equal((await other('POST', '/api/login', { email: 'axel@test.it', password: 'Sbagliata123' })).status, 401);
+  ok(await other('POST', '/api/login', { email: 'axel@test.it', password: 'Password123' }));
+  assert.equal((await other('GET', '/api/me')).data.user.first_name, 'Axel');
+  ok(await other('POST', '/api/logout'));
+  assert.equal((await other('GET', '/api/all')).status, 401);
+});
+
+await step('copie: segnare, modificare e togliere un volume', async () => {
+  ok(await me('PUT', '/api/doc/copie/op-blu_12_regolare', { ed: 'op-blu', opera: 'one-piece', n: 12, v: 'Regolare', own: true, prezzo: 5.9, data: '2026-12-13', foto: 'ignorata' }));
+  let c = (await all()).copie.find((x) => x.id === 'op-blu_12_regolare');
+  assert.equal(c.prezzo, 5.9);
+  assert.equal(c.foto, undefined);
+  ok(await me('PUT', '/api/doc/copie/op-blu_12_regolare', { ...c, letto: true }));
+  assert.equal((await all()).copie.find((x) => x.id === 'op-blu_12_regolare').letto, true);
+  assert.equal((await me('PUT', '/api/doc/copie/z_1_r', { ed: 'z', n: 0, v: 'R' })).status, 400);
+  ok(await me('DELETE', '/api/doc/copie/op-blu_12_regolare'));
+  assert.ok(!(await all()).copie.find((x) => x.id === 'op-blu_12_regolare'));
+});
+
+await step('serie ed edizioni: crea, modifica; eliminando la serie spariscono edizioni, copie e copertine', async () => {
+  ok(await me('PUT', '/api/doc/opere/berserk-abc', { nome: 'Berserk', autore: 'Kentaro Miura' }));
+  ok(await me('PUT', '/api/doc/edizioni/berserk-ed', { opera: 'berserk-abc', nome: 'Ultimate', tipo: 'regolare', usciti: 42 }));
+  assert.equal((await me('PUT', '/api/doc/edizioni/bad', { opera: 'berserk-abc', nome: 'X', tipo: 'boh' })).status, 400);
+  ok(await me('PUT', '/api/doc/copie/berserk-ed_1_regolare', { ed: 'berserk-ed', n: 1, v: 'Regolare', own: true }));
+  ok(await me('PUT', '/api/cover/berserk-ed_1', { data: JPG }));
+  ok(await me('DELETE', '/api/doc/opere/berserk-abc'));
+  const d = await all();
+  assert.ok(!d.opere.find((x) => x.id === 'berserk-abc'));
+  assert.ok(!d.edizioni.find((x) => x.id === 'berserk-ed'));
+  assert.ok(!d.copie.find((x) => x.ed === 'berserk-ed'));
+  assert.ok(!d.covers.find((x) => x.ed === 'berserk-ed'));
+});
+
+await step('copertine: foto caricata, letta come immagine, sostituita e tolta', async () => {
+  const r = ok(await me('PUT', '/api/cover/op-blu_3', { data: JPG }));
+  assert.equal(r.cover.id, 'op-blu_3');
+  const img = await me('GET', '/api/cover/op-blu_3');
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal(img.data[0], 0xff);
+  assert.equal((await me('PUT', '/api/cover/op-blu_3', { data: 'data:text/html;base64,PGI+' })).status, 400);
+  assert.equal((await me('PUT', '/api/cover/senza-numero', { data: JPG })).status, 400);
+  ok(await me('DELETE', '/api/cover/op-blu_3'));
+  assert.equal((await me('GET', '/api/cover/op-blu_3')).status, 404);
+});
+
+await step('codice a barre: dati del libro da Open Library e Google Books, codice da edicola riconosciuto', async () => {
+  const i = ok(await me('GET', '/api/isbn/978-88-226-0001-1'));
+  assert.equal(i.found, true);
+  assert.equal(i.publisher, 'Star Comics');
+  assert.match(i.title, /One piece/);
+  assert.ok(i.covers[0].startsWith('https://covers.openlibrary.org/'));
+  assert.ok(i.covers.some((u) => u.startsWith('https://books.google.com/') && !u.includes('edge=curl')));
+  const p = ok(await me('GET', '/api/isbn/9771234567003'));
+  assert.equal(p.found, false);
+  assert.equal(p.periodical, true);
+  assert.equal((await me('GET', '/api/isbn/123')).status, 400);
+});
+
+await step('cerca copertina: dall\'ISBN (seguendo il reindirizzamento consentito) e dalla ricerca', async () => {
+  const r = ok(await me('POST', '/api/cover/op-blu_12/fetch', { isbn: '9788822600011' }));
+  assert.equal(r.cover.source, 'covers.openlibrary.org');
+  const s = ok(await me('GET', '/api/search?q=Dandadan%203'));
+  assert.ok(s.results.length >= 2);
+  const g = s.results.find((x) => x.source === 'Google Books');
+  ok(await me('POST', '/api/cover/dd-jpop_3/fetch', { url: g.thumb }));
+  assert.ok((await all()).covers.find((c) => c.id === 'dd-jpop_3'));
+});
+
+await step('cerca copertina: siti non consentiti e reindirizzamenti verso altri siti vengono rifiutati', async () => {
+  assert.equal((await me('POST', '/api/cover/op-blu_5/fetch', { url: 'https://evil.example/x.jpg' })).status, 400);
+  assert.equal((await me('POST', '/api/cover/op-blu_5/fetch', { url: 'http://books.google.com/x' })).status, 400);
+  assert.equal((await me('POST', '/api/cover/op-blu_5/fetch', { url: 'https://covers.openlibrary.org/b/id/666-M.jpg' })).status, 404);
+  assert.equal((await me('POST', '/api/cover/op-blu_5/fetch', { isbn: '9780000000002' })).status, 404);
+});
+
+await step('backup: scarica, ripristina (anche il formato della prima versione) e torna uguale', async () => {
+  const before = await all();
+  const bk = await me('GET', '/api/backup');
+  assert.match(bk.headers.get('content-disposition'), /MyManga-backup/);
+  const data = bk.data;
+  assert.equal(data.app, 'MyManga');
+  assert.ok(data.cover.find((c) => c.id === 'op-blu_12' && c.foto.startsWith('data:image/jpeg;base64,')));
+  assert.equal((await me('POST', '/api/backup/restore', { data })).status, 400);
+  // formato della prima versione (dentro Claude): stessi campi, copertine come foto
+  const v1 = { app: 'MyManga', versione: 1, opere: [{ id: 'x-serie', nome: 'Serie X', ordine: 1 }], edizioni: [{ id: 'x-ed', opera: 'x-serie', nome: 'Ed', tipo: 'regolare', usciti: 3 }], copie: [{ id: 'x-ed_2_regolare', ed: 'x-ed', opera: 'x-serie', n: 2, v: 'Regolare', own: true }], cover: [{ id: 'x-ed_2', ed: 'x-ed', n: 2, foto: JPG }] };
+  ok(await me('POST', '/api/backup/restore', { confirm: 'RIPRISTINA', data: v1 }));
+  let d = await all();
+  assert.deepEqual(d.opere.map((o) => o.id), ['x-serie']);
+  assert.equal(d.covers.length, 1);
+  ok(await me('POST', '/api/backup/restore', { confirm: 'RIPRISTINA', data }));
+  d = await all();
+  assert.equal(d.opere.length, before.opere.length);
+  assert.equal(d.copie.length, before.copie.length);
+  assert.equal(d.covers.length, before.covers.length);
+  assert.ok((await me('GET', '/api/me')).data.user, 'dopo il ripristino si resta dentro');
+});
+
+await step('pagina: intestazioni di sicurezza, fotocamera consentita solo al sito', async () => {
+  const r = await anon('GET', '/');
+  assert.match(r.headers.get('content-security-policy'), /script-src 'self' https:\/\/cdn\.jsdelivr\.net/);
+  assert.equal(r.headers.get('permissions-policy'), 'camera=(self), geolocation=(), microphone=()');
+  assert.equal(r.headers.get('x-frame-options'), 'DENY');
+});
+
+await step('cambio password', async () => {
+  assert.equal((await me('POST', '/api/me/password', { current: 'sbagliata', new: 'Nuova12345' })).status, 400);
+  ok(await me('POST', '/api/me/password', { current: 'Password123', new: 'Nuova12345' }));
+  ok(await other('POST', '/api/login', { email: 'axel@test.it', password: 'Nuova12345' }));
+});
+
+srv.kill();
+console.log(`\nTutti i ${passed} test superati.`);

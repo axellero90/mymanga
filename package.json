@@ -1,0 +1,15 @@
+{
+  "name": "mymanga",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MyManga — la libreria dei miei manga: edizioni, volumi, variant, copertine. Cloudflare Workers + D1",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-migrations.mjs",
+    "dev": "node dev/server.mjs",
+    "test": "node scripts/build-migrations.mjs && node test/flow.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "engines": { "node": ">=22.5" },
+  "devDependencies": {}
+}

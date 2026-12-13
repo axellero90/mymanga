@@ -1,0 +1,611 @@
+// MyManga — interfaccia (JavaScript senza dipendenze; il lettore di codici a barre di riserva arriva da jsDelivr solo se serve)
+
+// ======================= versioni =======================
+const CHANGELOG = [
+  {
+    version: '1.0', date: '2026-12-13', title: 'Prima versione online',
+    groups: [
+      ['Libreria', [
+        'Serie, edizioni (regolari, edicola, speciali, volume 1 nel mondo), volumi e versioni (variant, limited…).',
+        'Griglia di copertine o lista; spunta rapida per segnare tanti volumi in fretta.',
+        'Mancanti e wishlist, statistiche, backup ed esportazione per Excel.',
+      ]],
+      ['Novità', [
+        'Scansiona il codice a barre sul retro: l\'app cerca titolo e copertina e ti fa scegliere dove metterlo.',
+        'Copertine: «Cerca copertina» le trova da sola (Open Library e Google Books) oppure ne scatti una tu. In grigio se non ce l\'hai, a colori se ce l\'hai.',
+        'Accesso con email e password: la collezione la vedi solo tu, su telefono e tablet.',
+      ]],
+    ],
+  },
+];
+
+// ======================= utilità =======================
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ls = { get(k) { try { return localStorage.getItem('mm_' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('mm_' + k, v); } catch {} } };
+const KEY = { opere: 'opere', edizioni: 'ed', copie: 'copie' };
+const S = { opere: {}, ed: {}, copie: {}, cover: {} };
+const UI = { tab: 'libreria', op: null, ed: null, q: '', lay: ls.get('lay') || 'grid', rap: false, sh: null, del: false, imp: null };
+let IX = {}, camStop = null, loaded = false;
+const TIPI = { regolare: 'Edizioni', edicola: 'Edicola', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' };
+const TORD = ['regolare', 'edicola', 'speciale', 'mondo'];
+const slug = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
+const uid = (p) => slug(p).slice(0, 24) + '-' + Math.random().toString(36).slice(2, 7);
+const cid = (e, n, v) => e + '_' + n + '_' + slug(v);
+const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '#8a8a8a');
+const inkOn = (c) => { c = hex(c); const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16); return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#141414' : '#ffffff'; };
+const eur = (n) => (+n || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+const note = (t) => { $('#note').textContent = t || ''; if (t) { clearTimeout(note.t); note.t = setTimeout(() => { if ($('#note').textContent === t) $('#note').textContent = ''; }, 6000); } };
+// anteprime dalla ricerca: solo da siti noti
+const safeThumb = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(books\.google\.com|googleusercontent\.com|covers\.openlibrary\.org|archive\.org)$/.test(x.hostname) ? x.href : ''; } catch { return ''; } };
+
+async function api(method, url, body) {
+  const headers = { 'x-requested-with': 'mymanga' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin' });
+  const data = (res.headers.get('content-type') || '').includes('json') ? await res.json() : null;
+  if (res.status === 401 && data?.code === 'AUTH') { showAuth(false); throw new Error(data.error); }
+  if (!res.ok) throw new Error(data?.error || 'Errore di rete, riprova');
+  return data;
+}
+
+// ======================= dati =======================
+const opsSorted = () => Object.values(S.opere).sort((a, b) => (a.ordine ?? 99) - (b.ordine ?? 99) || String(a.nome).localeCompare(String(b.nome)));
+const eds = (op) => Object.values(S.ed).filter((e) => e.opera === op).sort((a, b) => TORD.indexOf(a.tipo) - TORD.indexOf(b.tipo) || (a.ordine ?? 99) - (b.ordine ?? 99) || String(a.nome).localeCompare(String(b.nome)));
+const isItems = (e) => e.tipo === 'speciale' || e.tipo === 'mondo';
+const nums = (e) => (isItems(e) ? (Array.isArray(e.items) ? e.items : []).map((i) => +i.n) : Array.from({ length: Math.max(0, Math.min(2000, +e.usciti || 0)) }, (_, i) => i + 1));
+const itemOf = (e, n) => (isItems(e) ? (e.items || []).find((i) => +i.n === n) : null);
+function index() { IX = {}; for (const c of Object.values(S.copie)) (IX[c.ed + '_' + c.n] ??= []).push(c); }
+const at = (e, n) => IX[e.id + '_' + n] || [];
+const has = (e, n) => at(e, n).some((c) => c.own);
+const wants = (e, n) => !has(e, n) && at(e, n).some((c) => c.wish);
+const prog = (e) => { const ns = nums(e); return { tot: ns.length, own: ns.filter((n) => has(e, n)).length }; };
+const pct = (p) => (p.tot ? Math.round((p.own / p.tot) * 100) : 0);
+const label = (e, n) => { const it = itemOf(e, n); return it ? String(it.t || 'Senza titolo') : 'Vol. ' + n; };
+const coverOf = (e, n) => { const c = S.cover[e.id + '_' + n]; return c ? `/api/cover/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.updated_at)}` : ''; };
+const isbnOf = (e, n) => itemOf(e, n)?.isbn || at(e, n).map((c) => c.isbn).find(Boolean) || '';
+
+async function load() {
+  const d = await api('GET', '/api/all');
+  S.opere = Object.fromEntries(d.opere.map((x) => [x.id, x]));
+  S.ed = Object.fromEntries(d.edizioni.map((x) => [x.id, x]));
+  S.copie = Object.fromEntries(d.copie.map((x) => [x.id, x]));
+  S.cover = Object.fromEntries(d.covers.map((x) => [x.id, x]));
+  loaded = true;
+}
+
+const pend = {};
+function put(col, id, data) {
+  const d = { ...data }; delete d.id;
+  S[KEY[col]][id] = { ...d, id }; render();
+  const p = col + '/' + id;
+  pend[p] = (pend[p] || Promise.resolve()).then(() => api('PUT', `/api/doc/${col}/${encodeURIComponent(id)}`, d))
+    .catch((e) => { note('Salvataggio non riuscito: ' + e.message); refresh(); });
+  return pend[p];
+}
+function del(col, id) {
+  delete S[KEY[col]][id];
+  if (col === 'edizioni') { for (const c of Object.values(S.copie)) if (c.ed === id) delete S.copie[c.id]; for (const c of Object.values(S.cover)) if (c.ed === id) delete S.cover[c.id]; }
+  if (col === 'opere') for (const e of Object.values(S.ed)) if (e.opera === id) del('edizioni', e.id);
+  render();
+  const p = col + '/' + id;
+  pend[p] = (pend[p] || Promise.resolve()).then(() => api('DELETE', `/api/doc/${col}/${encodeURIComponent(id)}`))
+    .catch((e) => { note('Eliminazione non riuscita: ' + e.message); refresh(); });
+  return pend[p];
+}
+function setCopy(e, n, v, patch) {
+  const id = cid(e.id, n, v);
+  const base = S.copie[id] || { ed: e.id, opera: e.opera, n, v, own: false, wish: false };
+  const d = { ...base, ...patch };
+  delete d.foto;
+  if (patch.own) d.wish = false;
+  const empty = !d.own && !d.wish && !d.prezzo && !d.data && !d.isbn && !d.note && !d.letto;
+  return empty ? (S.copie[id] ? del('copie', id) : Promise.resolve()) : put('copie', id, d);
+}
+async function refresh() {
+  try { await load(); if ($('#sheet').hidden) render(); } catch {}
+}
+
+// ======================= viste =======================
+function render() {
+  if (!loaded) return;
+  index();
+  let tot = 0;
+  for (const e of Object.values(S.ed)) for (const n of nums(e)) if (has(e, n)) tot++;
+  $('#ct').textContent = tot + ' volumi · ' + Object.keys(S.opere).length + ' serie';
+  $('#search').hidden = !(UI.tab === 'libreria' && !UI.op);
+  $('#view').innerHTML = UI.tab === 'mancanti' ? vMiss() : UI.tab === 'statistiche' ? vStat() : UI.tab === 'altro' ? vAltro()
+    : UI.ed && S.ed[UI.ed] ? vEd() : UI.op && S.opere[UI.op] ? vOp() : vHome(tot);
+  for (const a of document.querySelectorAll('nav a')) a.setAttribute('aria-current', a.getAttribute('href') === '#' + UI.tab ? 'page' : 'false');
+}
+
+function vHome(tot) {
+  let sp = '';
+  for (const o of opsSorted()) for (const e of eds(o.id)) for (const n of nums(e)) if (has(e, n)) sp += `<i style="background:${hex(e.colore)}"></i>`;
+  const q = UI.q.trim().toLowerCase();
+  const ops = opsSorted().filter((o) => !q || (o.nome + ' ' + (o.autore || '')).toLowerCase().includes(q));
+  const card = (o) => {
+    const es = eds(o.id);
+    const rows = es.filter((e) => e.tipo !== 'mondo' && nums(e).length).slice(0, 4);
+    return `<button class="op" data-a="op" data-id="${esc(o.id)}"><span class="opbar" style="background:${hex(es[0]?.colore || '#d62d1e')}"></span><span class="opb"><h3>${esc(o.nome)}</h3><span class="mut">${esc(o.autore || '')}</span><span class="rows">${rows.map((e) => { const p = prog(e); return `<span class="row"><span>${esc(e.nome)}</span><span class="bar"><i style="width:${pct(p)}%;background:${hex(e.colore)}"></i></span><b>${p.own}/${p.tot}</b></span>`; }).join('')}${es.length > rows.length ? `<span class="small">+ ${es.length - rows.length} altre edizioni</span>` : ''}</span></span></button>`;
+  };
+  return `<section class="hero"><div class="wrap"><p class="k">La tua libreria</p><h2>${tot} volumi</h2><p>${Object.keys(S.opere).length} serie · ${Object.keys(S.ed).length} edizioni</p><div class="shelf" aria-label="Scaffale dei volumi che possiedi">${sp || '<span>Lo scaffale è vuoto: apri una serie e segna i volumi che hai, oppure scansiona un codice a barre.</span>'}</div></div></section>
+  <section class="wrap">${ops.length ? `<div class="ops">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="btn pri" data-a="new-op">+ Nuova serie</button></section>`;
+}
+
+function vOp() {
+  const o = S.opere[UI.op];
+  const es = eds(o.id);
+  let h = `<div class="wrap"><button class="back" data-a="back">‹ Libreria</button><div class="ophead"><h2>${esc(o.nome)}</h2><p class="mut">${esc(o.autore || '')}</p>${o.jp ? `<p class="jp">In Giappone: <b>${esc(o.jp)} volumi</b>${o.jpStato ? ' · ' + esc(o.jpStato) : ''}</p>` : ''}${o.note ? `<p class="mut">${esc(o.note)}</p>` : ''}<div class="acts"><button class="btn pri" data-a="new-ed">+ Edizione</button><button class="btn" data-a="edit-op">Modifica serie</button></div></div>`;
+  for (const t of TORD) {
+    const g = es.filter((e) => e.tipo === t);
+    if (g.length) h += `<h3 class="sec">${TIPI[t]}</h3><div class="eds">${g.map(edCard).join('')}</div>`;
+  }
+  if (!es.length) h += '<p class="empty">Nessuna edizione: aggiungi la prima con «+ Edizione».</p>';
+  return h + '</div>';
+}
+function edCard(e) {
+  const p = prog(e), c = hex(e.colore);
+  return `<button class="edc" data-a="ed" data-id="${esc(e.id)}"><span class="spine" style="background:${c};color:${inkOn(c)}">${p.own}</span><span class="edb"><b>${esc(e.nome)}</b><span class="small">${esc([e.editore, e.lingua].filter(Boolean).join(' · '))}</span><span class="bar"><i style="width:${pct(p)}%;background:${c}"></i></span><span class="small">${p.own} su ${p.tot} ${e.tipo === 'mondo' ? 'lingue' : 'volumi'}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}${e.verifica ? ' · <em>da verificare</em>' : ''}</span></span></button>`;
+}
+
+function vEd() {
+  const e = S.ed[UI.ed], o = S.opere[e.opera] || { nome: 'Serie' }, p = prog(e), c = hex(e.colore), k = inkOn(c), it = isItems(e);
+  const unit = e.tipo === 'mondo' ? 'lingue' : it ? 'volumi' : 'usciti';
+  let h = `<section class="edhero" style="background:${c};color:${k}"><div class="wrap"><button class="back" data-a="back" style="color:inherit">‹ ${esc(o.nome)}</button><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><p class="big">Ne hai <b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</p>${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div></section>
+  <div class="wrap"><div class="tools">${it ? `<button class="btn pri" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : 'Volume'}</button>` : '<button class="btn pri" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button><span class="sp"></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button><button class="btn" data-a="lay">${UI.lay === 'list' ? 'Vista griglia' : 'Vista lista'}</button></div>
+  ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
+  const ns = nums(e);
+  if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
+  else h += UI.lay === 'list' ? `<div class="list">${ns.map((n) => row(e, n)).join('')}</div>` : `<div class="grid">${ns.map((n) => tile(e, n)).join('')}</div>`;
+  return h + '</div>';
+}
+function tile(e, n) {
+  const cs = at(e, n), own = cs.some((x) => x.own), w = !own && cs.some((x) => x.wish), ph = coverOf(e, n), it = itemOf(e, n), c = hex(e.colore);
+  const ex = (e.extra || []).some((x) => +x.n === n) || cs.some((x) => x.own && x.v !== 'Regolare');
+  const unread = own && !cs.some((x) => x.own && x.letto);
+  return `<button class="cv${own ? ' own' : ''}${w ? ' wish' : ''}${ph ? ' hasimg' : ''}" data-a="vol" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' : w ? ', nella wishlist' : ', mancante'))}" style="--c:${c};--k:${inkOn(c)}">${ph ? `<img src="${esc(ph)}" alt="" loading="lazy">` : `<span class="${it ? 't' : 'n'}">${esc(it ? it.t : n)}</span>`}${ex ? '<i class="dot"></i>' : ''}${w ? '<i class="star">★</i>' : ''}${unread ? '<i class="ul"></i>' : ''}</button>`;
+}
+function row(e, n) {
+  const all = at(e, n), cs = all.filter((x) => x.own), own = cs.length > 0, w = !own && all.some((x) => x.wish), it = itemOf(e, n), spent = cs.reduce((s, x) => s + (+x.prezzo || 0), 0);
+  return `<button class="lr${own ? ' own' : ''}" data-a="vol" data-n="${n}"><span class="ck">${own ? '✓' : ''}</span><span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v).join(', ')) : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${own ? (cs.some((x) => x.letto) ? 'Letto' : 'Da leggere') : ''}${spent ? '<br>' + eur(spent) : ''}</span></button>`;
+}
+
+function ranges(a) { const r = []; for (let i = 0; i < a.length; i++) { const s = a[i]; let e = s; while (a[i + 1] === e + 1) e = a[++i]; r.push(s === e ? '' + s : s + '–' + e); } return r.join(', '); }
+function vMiss() {
+  const wl = []; let body = '';
+  for (const o of opsSorted()) {
+    let blk = '';
+    for (const e of eds(o.id)) {
+      const ns = nums(e).filter((n) => !has(e, n));
+      if (!ns.length) continue;
+      for (const n of ns) if (wants(e, n)) wl.push({ o, e, n });
+      const lab = isItems(e) ? ns.map((n) => label(e, n)).join(', ') : ranges(ns);
+      blk += `<button class="mrow" data-a="goed" data-id="${esc(e.id)}"><span class="sw" style="background:${hex(e.colore)}"></span><span><b>${esc(e.nome)}</b> <span class="mut">· ${ns.length} mancanti</span><br><span class="rg">${esc(lab)}</span></span></button>`;
+    }
+    if (blk) body += `<h3 class="sec">${esc(o.nome)}</h3>${blk}`;
+  }
+  return `<div class="wrap"><h2 class="pt">Mancanti e wishlist</h2>${wl.length ? `<h3 class="sec">Nella tua wishlist</h3><div class="chips">${wl.map((x) => `<button class="chip" data-a="goed" data-id="${esc(x.e.id)}">${esc(x.o.nome + ' · ' + x.e.nome + ' · ' + label(x.e, x.n))}</button>`).join('')}</div>` : '<p class="mut">La wishlist è vuota: dentro un volume mancante scegli «Lo voglio».</p>'}${body || '<p class="empty">Non ti manca niente. Complimenti!</p>'}</div>`;
+}
+
+function vStat() {
+  let vol = 0, cop = 0, sp = 0, rd = 0, ur = 0;
+  const yr = {}, per = [];
+  for (const o of opsSorted()) { let ow = 0, tt = 0; for (const e of eds(o.id)) { const p = prog(e); ow += p.own; tt += p.tot; } vol += ow; per.push({ o, ow, tt }); }
+  for (const c of Object.values(S.copie)) if (c.own) { cop++; const pr = +c.prezzo || 0; sp += pr; c.letto ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
+  const ys = Object.keys(yr).sort(), mx = Math.max(1, ...Object.values(yr));
+  return `<div class="wrap"><h2 class="pt">Statistiche</h2><div class="figs"><div class="fig a"><b>${vol}</b>volumi posseduti</div><div class="fig"><b>${cop}</b>copie, variant comprese</div><div class="fig"><b>${eur(sp)}</b>spesa registrata</div><div class="fig"><b>${ur}</b>da leggere · ${rd} letti</div></div>
+  <h3 class="sec">Completamento per serie</h3>${per.map((x) => { const p = x.tt ? Math.round((x.ow / x.tt) * 100) : 0; return `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${p}%;background:var(--acc)"></i></span><b>${p}%</b></div>`; }).join('') || '<p class="mut">Nessuna serie.</p>'}
+  <h3 class="sec">Spesa per anno</h3>${ys.length ? ys.map((y) => `<div class="br"><span>${esc(y)}</span><span class="bar"><i style="width:${(yr[y] / mx) * 100}%;background:var(--ink)"></i></span><b>${eur(yr[y])}</b></div>`).join('') : "<p class=\"mut\">Inserisci prezzo e data d'acquisto nei volumi per vedere la spesa.</p>"}</div>`;
+}
+
+function vAltro() {
+  return `<div class="wrap"><h2 class="pt">Altro</h2>
+  <h3 class="sec">Backup ed export</h3><p class="mut">Il backup contiene serie, edizioni, copie e copertine e serve per ripristinare tutto. Il file per Excel ha una riga per ogni copia posseduta o desiderata.</p>
+  <div class="acts"><a class="btn pri" href="/api/backup" download>Scarica backup</a><button class="btn" data-a="xcsv">Esporta per Excel</button><label class="btn">Ripristina backup<input type="file" accept=".json,application/json" id="imp" hidden></label></div>
+  <h3 class="sec">Account</h3><p class="mut">${esc(ME?.email || '')}</p><div class="acts"><button class="btn" data-a="pw">Cambia password</button><button class="btn" data-a="logout">Esci</button></div>
+  <h3 class="sec">Novità</h3><div class="news">${CHANGELOG.map((c) => `<h4>${esc(c.version)} · ${esc(c.title)} <span class="small">${esc(c.date.split('-').reverse().join('/'))}</span></h4>${c.groups.map(([g, l]) => `<p class="small"><b>${esc(g)}</b></p><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('')}`).join('')}</div>
+  <p class="small">Dati e copertine dei libri: Open Library e Google Books.</p></div>`;
+}
+
+// ======================= accesso =======================
+let ME = null;
+function showAuth(setup) {
+  loaded = false;
+  for (const id of ['#top', '#nav', '#search']) $(id).hidden = true;
+  closeSheet();
+  $('#view').innerHTML = `<div class="auth"><h1>My<span>Manga</span></h1><p>${setup ? 'Primo avvio: crea il tuo accesso. La collezione la vedrai solo tu.' : 'Accedi alla tua libreria.'}</p>
+  <form id="fAuth" data-setup="${setup ? 1 : 0}">${setup ? '<label class="small">Nome<input name="first_name" required autocomplete="given-name"></label>' : ''}<label class="small">Email<input name="email" type="email" required autocomplete="email"></label><label class="small">Password<input name="password" type="password" required autocomplete="${setup ? 'new-password' : 'current-password'}"></label>${setup ? '<p class="small">Almeno 10 caratteri, con lettere e numeri.</p>' : ''}<p class="err" id="aErr"></p><button class="btn pri">${setup ? 'Crea accesso' : 'Accedi'}</button></form></div>`;
+}
+async function boot() {
+  try {
+    const { user } = await api('GET', '/api/me');
+    if (!user) { showAuth((await api('GET', '/api/setup-status')).needsSetup); return; }
+    ME = user;
+    await load();
+    for (const id of ['#top', '#nav']) $(id).hidden = false;
+    fromHash();
+  } catch (e) {
+    if (!$('.auth')) $('#view').innerHTML = `<p class="wrap load">Non riesco a caricare la libreria: ${esc(e.message)}. <button class="btn" data-a="retry">Riprova</button></p>`;
+  }
+}
+
+// ======================= foglio in basso =======================
+function openSheet(t, html) { $('#shT').textContent = t; $('#shB').innerHTML = html; $('#sheet').hidden = false; }
+function closeSheet() {
+  if (camStop) { try { camStop(); } catch {} camStop = null; }
+  $('#sheet').hidden = true; UI.sh = null; UI.del = false;
+}
+
+function versions(e, n) {
+  const vs = ['Regolare'];
+  for (const x of e.extra || []) if (+x.n === n && !vs.includes(x.v)) vs.push(String(x.v));
+  for (const c of at(e, n)) if (!vs.includes(c.v)) vs.push(c.v);
+  return vs;
+}
+function drawVol() {
+  const e = S.ed[UI.ed];
+  if (!e || !UI.sh) { closeSheet(); return; }
+  index();
+  const n = UI.sh.n, it = itemOf(e, n), cv = coverOf(e, n);
+  let h = `<div class="ver"><b>Copertina</b><div class="ph">${cv ? `<img src="${esc(cv)}" alt="Copertina" style="${has(e, n) ? '' : 'filter:grayscale(1);opacity:.6'}">` : ''}<button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</div><p class="small">In grigio finché non ce l'hai, a colori quando la segni come posseduta.</p></div>`;
+  if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div></div>`;
+  for (const v of versions(e, n)) {
+    const c = S.copie[cid(e.id, n, v)] || {};
+    const known = v === 'Regolare' || (e.extra || []).some((x) => +x.n === n && x.v === v);
+    h += `<section class="ver" data-v="${esc(v)}"><div class="vh"><b>${esc(v === 'Regolare' ? 'Versione regolare' : v)}</b><label class="ck2"><input type="checkbox" data-f="own" ${c.own ? 'checked' : ''}> Ce l'ho</label>${c.own ? `<label class="ck2"><input type="checkbox" data-f="letto" ${c.letto ? 'checked' : ''}> Letto</label>` : `<label class="ck2"><input type="checkbox" data-f="wish" ${c.wish ? 'checked' : ''}> Lo voglio</label>`}</div>
+    ${c.own ? `<div class="fl"><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
+  }
+  h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
+  if (it) h += `<button class="btn danger" data-a="delitem">${UI.del ? 'Tocca di nuovo per eliminare' : "Elimina dall'elenco"}</button>`;
+  openSheet(e.nome + ' · ' + label(e, n), h);
+}
+
+// ---------- copertine ----------
+async function findCover() {
+  const e = S.ed[UI.ed], n = UI.sh.n, id = e.id + '_' + n, isbn = isbnOf(e, n);
+  if (isbn) {
+    note('Cerco la copertina…');
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/fetch`, { isbn }); S.cover[id] = r.cover; note(''); render(); drawVol(); return; }
+    catch (err) { note(err.message + ': prova con la ricerca.'); }
+  }
+  const o = S.opere[e.opera] || {}, it = itemOf(e, n);
+  openSearch(it ? `${o.nome || ''} ${it.t}` : `${o.nome || ''} ${n}${e.editore ? ' ' + e.editore.split(/[\s(·]/)[0] : ''}`);
+}
+function openSearch(q) {
+  const n = UI.sh.n;
+  UI.sh = { k: 'search', n };
+  openSheet('Cerca copertina', `<form class="fm" id="fSearch"><label>Cosa cerchi<input name="q" value="${esc(q.trim())}" required></label><button class="btn pri">Cerca</button></form><p class="small">Tocca la copertina giusta per usarla. Dati da Google Books e Open Library.</p><div id="sres" class="res"></div><p><button class="btn" data-a="backvol">‹ Torna al volume</button></p>`);
+  doSearch(q);
+}
+async function doSearch(q) {
+  const box = $('#sres');
+  if (!box) return;
+  box.innerHTML = '<p class="small">Cerco…</p>';
+  try {
+    const { results } = await api('GET', '/api/search?q=' + encodeURIComponent(q.trim()));
+    const list = results.map((r) => ({ ...r, thumb: safeThumb(r.thumb) })).filter((r) => r.thumb);
+    box.innerHTML = list.length ? list.map((r) => `<button class="rc" data-a="pick" data-u="${esc(r.thumb)}"><img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"><b>${esc(r.title)}</b><span class="mut">${esc([r.publisher, r.date].filter(Boolean).join(' · '))}</span></button>`).join('') : '<p class="small">Nessuna copertina trovata: prova con altre parole (per esempio il titolo e il numero) o scatta una foto.</p>';
+  } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
+// ---------- scanner ----------
+const ZXING = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+function loadScript(src) {
+  return new Promise((ok, ko) => { if (window.ZXing) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.append(s); });
+}
+function scan() {
+  UI.sh = { k: 'scan' };
+  openSheet('Scansiona', '<div class="cam"><video id="vid" playsinline muted autoplay></video></div><p class="small" id="scst">Inquadra il codice a barre sul retro del volume.</p><form class="fm" id="fIsbn"><label>Oppure scrivi il codice (ISBN)<input name="isbn" inputmode="numeric" autocomplete="off" placeholder="978…"></label><button class="btn">Cerca</button></form>');
+  startCam();
+}
+async function startCam() {
+  const v = $('#vid'), st = $('#scst');
+  if (!navigator.mediaDevices?.getUserMedia) { st.textContent = 'Fotocamera non disponibile qui: scrivi il codice qui sotto.'; return; }
+  const cons = { video: { facingMode: { ideal: 'environment' } }, audio: false };
+  try {
+    let native = false;
+    try { native = 'BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13'); } catch {}
+    if (native) {
+      const stream = await navigator.mediaDevices.getUserMedia(cons);
+      if (UI.sh?.k !== 'scan') { stream.getTracks().forEach((t) => t.stop()); return; }
+      v.srcObject = stream; await v.play();
+      const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] });
+      let alive = true;
+      camStop = () => { alive = false; stream.getTracks().forEach((t) => t.stop()); };
+      const tick = async () => { if (!alive) return; try { const r = await det.detect(v); if (r[0]?.rawValue) { gotCode(r[0].rawValue); return; } } catch {} setTimeout(tick, 200); };
+      tick();
+    } else {
+      st.textContent = 'Preparo il lettore…';
+      await loadScript(ZXING);
+      if (UI.sh?.k !== 'scan') return;
+      const reader = new window.ZXing.BrowserMultiFormatReader();
+      camStop = () => reader.reset();
+      st.textContent = 'Inquadra il codice a barre sul retro del volume.';
+      reader.decodeFromConstraints(cons, v, (res) => { if (res) gotCode(res.getText()); });
+    }
+  } catch {
+    st.textContent = 'Non riesco ad aprire la fotocamera: controlla il permesso nelle impostazioni del telefono, oppure scrivi il codice qui sotto.';
+  }
+}
+function gotCode(code) {
+  if (camStop) { try { camStop(); } catch {} camStop = null; }
+  try { navigator.vibrate?.(60); } catch {}
+  handleIsbn(code);
+}
+
+const guessNum = (t) => { const m = /(?:vol(?:ume)?\.?|n\.|nr\.?|#)\s*(\d{1,4})/i.exec(t || '') || /(\d{1,4})\s*$/.exec(t || ''); return m ? +m[1] : ''; };
+function guessOp(info) { const t = (info.title || '').toLowerCase(); return (opsSorted().find((o) => t.includes(String(o.nome).toLowerCase())) || S.opere[UI.op] || opsSorted()[0])?.id || ''; }
+function guessEd(op, info) {
+  const es = eds(op), t = (info.title || '').toLowerCase(), p = (info.publisher || '').toLowerCase();
+  const pub = (e) => e.editore && p && p.includes(e.editore.toLowerCase().split(/[\s(·]/)[0]);
+  return (es.find((e) => /new edition/.test(t) && /new edition/i.test(e.nome)) || es.find((e) => e.tipo === 'regolare' && pub(e) && !/new edition/i.test(e.nome)) || es.find((e) => e.tipo === 'regolare') || es[0])?.id || '';
+}
+
+async function handleIsbn(raw) {
+  const code = String(raw).replace(/[^0-9Xx]/g, '').toUpperCase();
+  if (code.length < 8) { note('Codice non valido'); return; }
+  index();
+  for (const e of Object.values(S.ed)) {
+    const n = (e.items || []).find((i) => i.isbn === code)?.n ?? Object.values(S.copie).find((c) => c.ed === e.id && c.isbn === code)?.n;
+    if (n) {
+      UI.tab = 'libreria'; UI.op = e.opera; UI.ed = e.id;
+      if (location.hash !== '#libreria') history.replaceState(null, '', '#libreria');
+      render(); UI.sh = { k: 'vol', n }; drawVol();
+      note(has(e, +n) ? 'Questo volume ce l\'hai già.' : 'Questo volume è nella libreria ma non è segnato come posseduto.');
+      return;
+    }
+  }
+  openSheet('Cerco ' + code, '<p class="small">Cerco titolo e copertina nelle banche dati dei libri…</p>');
+  let info;
+  try { info = await api('GET', '/api/isbn/' + code); } catch (e) { info = { isbn: code, found: false, covers: [] }; note(e.message); }
+  UI.sh = { k: 'add', info };
+  drawAdd();
+}
+function drawAdd(opSel, edSel) {
+  const info = UI.sh.info;
+  const op = opSel || guessOp(info), ed = edSel || guessEd(op, info), e = S.ed[ed];
+  const img = (info.covers || []).map(safeThumb).find(Boolean);
+  const head = info.found
+    ? `<div class="found">${img ? `<img src="${esc(img)}" alt="" referrerpolicy="no-referrer" data-hide>` : ''}<div><b>${esc(info.title)}</b><p class="small">${esc([info.publisher, info.date].filter(Boolean).join(' · '))}<br>Codice ${esc(info.isbn)}</p></div></div>`
+    : `<p>${info.periodical ? 'Questo è un codice da edicola: indica la collana ma non il numero del volume.' : 'Non ho trovato questo codice nelle banche dati dei libri.'} Scegli tu dove metterlo.</p><p class="small">Codice ${esc(info.isbn)}</p>`;
+  const items = e && isItems(e);
+  openSheet('Aggiungi alla libreria', `${head}<form class="fm" id="fAdd" style="margin-top:12px">
+  <label>Serie<select name="op" id="adOp">${opsSorted().map((o) => `<option value="${esc(o.id)}" ${o.id === op ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
+  <label>Edizione<select name="ed" id="adEd">${eds(op).map((x) => `<option value="${esc(x.id)}" ${x.id === ed ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
+  ${items ? `<label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input name="t" required value="${esc(info.title || '')}"></label>` : `<label>Numero del volume<input name="n" type="number" inputmode="numeric" min="1" required value="${esc(guessNum(info.title))}"></label>`}
+  <label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label>
+  <button class="btn pri">Salva</button></form>${opsSorted().length ? '' : '<p class="err">Prima crea una serie dalla Libreria.</p>'}`);
+}
+async function saveAdd(d) {
+  const info = UI.sh.info, e = S.ed[d.ed];
+  if (!e) { note('Scegli un\'edizione'); return; }
+  let n;
+  if (isItems(e)) {
+    const t = String(d.t || '').trim();
+    const ex = (e.items || []).find((i) => i.isbn === info.isbn || String(i.t).toLowerCase() === t.toLowerCase());
+    if (ex) { n = +ex.n; if (!ex.isbn) put('edizioni', e.id, { ...e, items: e.items.map((i) => (+i.n === n ? { ...i, isbn: info.isbn } : i)) }); }
+    else { n = Math.max(0, ...nums(e)) + 1; put('edizioni', e.id, { ...e, items: [...(e.items || []), { n, t, ed: info.publisher || '', isbn: info.isbn }] }); }
+  } else {
+    n = Math.round(+d.n);
+    if (!(n >= 1)) { note('Numero non valido'); return; }
+    if (n > (+e.usciti || 0)) put('edizioni', e.id, { ...e, usciti: n });
+  }
+  await setCopy(S.ed[e.id], n, 'Regolare', { own: !!d.own, wish: !d.own, isbn: info.isbn });
+  closeSheet();
+  UI.tab = 'libreria'; UI.op = e.opera; UI.ed = e.id;
+  if (location.hash !== '#libreria') history.replaceState(null, '', '#libreria');
+  render(); scrollTo(0, 0);
+  note(`Aggiunto: ${e.nome} · ${label(S.ed[e.id], n)}`);
+  const id = e.id + '_' + n;
+  if (!S.cover[id] && info.found) {
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/fetch`, { isbn: info.isbn }); S.cover[id] = r.cover; render(); }
+    catch { note(`Aggiunto: ${e.nome} · ${label(S.ed[e.id], n)}. Copertina non trovata: aprilo e usa «Cerca copertina».`); }
+  }
+}
+
+// ---------- moduli ----------
+const TIPOOPT = Object.entries({ regolare: 'Edizione regolare', edicola: 'Edicola', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' });
+function formEd(e) {
+  const x = e || { tipo: 'regolare', colore: '#1d4ed8', lingua: 'Italiano' };
+  UI.sh = { k: 'ed', id: e ? e.id : null };
+  openSheet(e ? 'Modifica edizione' : 'Nuova edizione', `<form class="fm" id="fEd"><label>Nome<input name="nome" required value="${esc(x.nome || '')}" placeholder="Es. New Edition (bianca)"></label>
+  <label>Tipo<select name="tipo">${TIPOOPT.map(([k, v]) => `<option value="${k}" ${x.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+  <div class="two"><label>Editore<input name="editore" value="${esc(x.editore || '')}"></label><label>Lingua<input name="lingua" value="${esc(x.lingua || '')}"></label></div>
+  <div class="two"><label>Volumi usciti<input name="usciti" type="number" inputmode="numeric" min="0" value="${esc(x.usciti ?? '')}"></label><label>Volumi previsti<input name="previsti" type="number" inputmode="numeric" min="0" value="${esc(x.previsti ?? '')}"></label></div>
+  <div class="two"><label>Stato<input name="stato" value="${esc(x.stato || '')}" placeholder="In corso, conclusa…"></label><label>Colore<input name="colore" type="color" value="${hex(x.colore)}"></label></div>
+  <label>Note<textarea name="note" rows="2">${esc(x.note || '')}</textarea></label>
+  <label class="ck2"><input type="checkbox" name="verifica" ${x.verifica ? 'checked' : ''}> Totale da verificare</label>
+  <button class="btn pri">Salva</button>${e ? `<button type="button" class="btn danger" data-a="deled">${UI.del ? 'Tocca di nuovo: elimina edizione e copie' : 'Elimina edizione'}</button>` : ''}</form>`);
+}
+function formOp(o) {
+  UI.sh = { k: 'op', id: o ? o.id : null };
+  const x = o || {};
+  openSheet(o ? 'Modifica serie' : 'Nuova serie', `<form class="fm" id="fOp"><label>Titolo<input name="nome" required value="${esc(x.nome || '')}"></label><label>Autore<input name="autore" value="${esc(x.autore || '')}"></label>
+  <div class="two"><label>Volumi in Giappone<input name="jp" type="number" inputmode="numeric" min="0" value="${esc(x.jp ?? '')}"></label><label>Stato in Giappone<input name="jpStato" value="${esc(x.jpStato || '')}"></label></div>
+  <label>Note<textarea name="note" rows="2">${esc(x.note || '')}</textarea></label><button class="btn pri">Salva</button>${o ? `<button type="button" class="btn danger" data-a="delop">${UI.del ? 'Tocca di nuovo: elimina serie, edizioni e copie' : 'Elimina serie'}</button>` : ''}</form>`);
+}
+function formItem(e) {
+  UI.sh = { k: 'item' };
+  openSheet(e.tipo === 'mondo' ? 'Aggiungi lingua' : 'Aggiungi volume', `<form class="fm" id="fIt"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input name="t" required placeholder="${e.tipo === 'mondo' ? 'Es. Tedesco' : 'Es. Color Walk 1'}"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div><label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button></form>`);
+}
+function formPw() {
+  UI.sh = { k: 'pw' };
+  openSheet('Cambia password', '<form class="fm" id="fPw"><label>Password attuale<input name="current" type="password" required autocomplete="current-password"></label><label>Nuova password<input name="new" type="password" required autocomplete="new-password"></label><p class="small">Almeno 10 caratteri, con lettere e numeri.</p><button class="btn pri">Salva</button></form>');
+}
+
+const num = (v) => (v === '' || v == null ? null : Math.max(0, Math.round(+v)) || 0);
+function shrink(file) {
+  return new Promise((ok, ko) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const s = Math.min(1, 480 / Math.max(im.width, im.height)); const cv = document.createElement('canvas'); cv.width = Math.round(im.width * s); cv.height = Math.round(im.height * s); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg', 0.75)); };
+    im.onerror = () => { URL.revokeObjectURL(u); ko(); };
+    im.src = u;
+  });
+}
+
+// ---------- export ----------
+function csv() {
+  const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const L = [['Serie', 'Edizione', 'Numero', 'Titolo', 'Versione', 'Posseduto', 'Wishlist', 'Prezzo', 'Data acquisto', 'Letto', 'ISBN', 'Note'].map(q).join(';')];
+  for (const c of Object.values(S.copie)) {
+    if (!c.own && !c.wish) continue;
+    const e = S.ed[c.ed] || {}, o = S.opere[e.opera] || {}, it = S.ed[c.ed] ? itemOf(e, c.n) : null;
+    L.push([o.nome, e.nome, c.n, it ? it.t : '', c.v, c.own ? 'Sì' : 'No', c.wish ? 'Sì' : 'No', c.prezzo ? String(c.prezzo).replace('.', ',') : '', c.data, c.letto ? 'Sì' : 'No', c.isbn, c.note].map(q).join(';'));
+  }
+  return '﻿' + L.join('\r\n');
+}
+function downloadText(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ======================= eventi =======================
+function fromHash() {
+  const h = location.hash.slice(1);
+  UI.tab = ['libreria', 'mancanti', 'statistiche', 'altro'].includes(h) ? h : 'libreria';
+  render();
+}
+addEventListener('hashchange', () => { fromHash(); scrollTo(0, 0); });
+$('#q').addEventListener('input', (e) => { UI.q = e.target.value; render(); });
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded) refresh(); });
+document.addEventListener('error', (e) => { if (e.target?.matches?.('img[data-hide]')) e.target.remove(); }, true);
+
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-a]');
+  if (!b) return;
+  const a = b.dataset.a, e = S.ed[UI.ed];
+  switch (a) {
+    case 'retry': boot(); break;
+    case 'op': UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); break;
+    case 'ed': UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
+    case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); break; }
+    case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); scrollTo(0, 0); break;
+    case 'lay': UI.lay = UI.lay === 'list' ? 'grid' : 'list'; ls.set('lay', UI.lay); render(); break;
+    case 'rap': UI.rap = !UI.rap; render(); break;
+    case 'vol': {
+      const n = +b.dataset.n;
+      if (UI.rap) { const c = S.copie[cid(e.id, n, 'Regolare')]; setCopy(e, n, 'Regolare', { own: !(c && c.own) }); }
+      else { UI.sh = { k: 'vol', n }; UI.del = false; drawVol(); }
+      break;
+    }
+    case 'plus1': put('edizioni', e.id, { ...e, usciti: (+e.usciti || 0) + 1 }); break;
+    case 'edit-ed': UI.del = false; formEd(e); break;
+    case 'new-ed': UI.del = false; formEd(null); break;
+    case 'edit-op': UI.del = false; formOp(S.opere[UI.op]); break;
+    case 'new-op': formOp(null); break;
+    case 'add-item': formItem(e); break;
+    case 'close': closeSheet(); break;
+    case 'scan': scan(); break;
+    case 'cfind': findCover(); break;
+    case 'backvol': UI.sh = { k: 'vol', n: UI.sh.n }; drawVol(); break;
+    case 'pick': {
+      const n = UI.sh.n, id = e.id + '_' + n;
+      b.disabled = true; note('Salvo la copertina…');
+      try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/fetch`, { url: b.dataset.u }); S.cover[id] = r.cover; note(''); render(); UI.sh = { k: 'vol', n }; drawVol(); }
+      catch (err) { b.disabled = false; note(err.message); }
+      break;
+    }
+    case 'addver': { const v = $('#nv').value.trim(); if (!v) break; if (slug(v) === 'regolare') { note("La versione regolare c'è già."); break; } await setCopy(e, UI.sh.n, v, { own: true }); drawVol(); break; }
+    case 'delver': { const v = b.closest('[data-v]').dataset.v; await del('copie', cid(e.id, UI.sh.n, v)); drawVol(); break; }
+    case 'nofoto': { const id = e.id + '_' + UI.sh.n; try { await api('DELETE', `/api/cover/${encodeURIComponent(id)}`); delete S.cover[id]; render(); drawVol(); } catch (err) { note(err.message); } break; }
+    case 'delitem': {
+      if (!UI.del) { UI.del = true; drawVol(); break; }
+      const n = UI.sh.n; closeSheet();
+      for (const c of at(e, n)) await del('copie', c.id);
+      const cvid = e.id + '_' + n;
+      if (S.cover[cvid]) { delete S.cover[cvid]; api('DELETE', `/api/cover/${encodeURIComponent(cvid)}`).catch(() => {}); }
+      put('edizioni', e.id, { ...e, items: (e.items || []).filter((i) => +i.n !== n) });
+      break;
+    }
+    case 'deled': { if (!UI.del) { UI.del = true; formEd(e); break; } closeSheet(); const id = e.id; UI.ed = null; del('edizioni', id); break; }
+    case 'delop': { if (!UI.del) { UI.del = true; formOp(S.opere[UI.op]); break; } closeSheet(); const id = UI.op; UI.op = null; UI.ed = null; del('opere', id); break; }
+    case 'xcsv': downloadText(`MyManga-${new Date().toLocaleDateString('sv-SE')}.csv`, csv(), 'text/csv'); break;
+    case 'restore': {
+      b.disabled = true;
+      try { await api('POST', '/api/backup/restore', { confirm: 'RIPRISTINA', data: UI.imp }); UI.imp = null; closeSheet(); await load(); UI.op = null; UI.ed = null; render(); note('Backup ripristinato.'); }
+      catch (err) { b.disabled = false; note(err.message); }
+      break;
+    }
+    case 'pw': formPw(); break;
+    case 'logout': try { await api('POST', '/api/logout'); } catch {} location.hash = ''; showAuth(false); break;
+  }
+});
+
+document.addEventListener('change', async (ev) => {
+  const t = ev.target;
+  if (t.id === 'imp') {
+    const f = t.files && t.files[0]; t.value = '';
+    if (!f) return;
+    try {
+      const b = JSON.parse(await f.text());
+      if (b.app !== 'MyManga' || !Array.isArray(b.opere) || !Array.isArray(b.edizioni) || !Array.isArray(b.copie)) throw 0;
+      UI.imp = b;
+      openSheet('Ripristina backup', `<p>Il file contiene ${b.opere.length} serie, ${b.edizioni.length} edizioni, ${b.copie.length} copie e ${(b.cover || []).length} copertine.</p><p><b>La libreria attuale verrà sostituita</b> da quella del file. Il tuo accesso resta lo stesso.</p><button class="btn pri" data-a="restore">Ripristina</button>`);
+    } catch { note('Questo file non è un backup di MyManga.'); }
+    return;
+  }
+  if (t.id === 'adOp' && UI.sh?.k === 'add') { drawAdd(t.value, guessEd(t.value, UI.sh.info)); return; }
+  if (t.id === 'adEd' && UI.sh?.k === 'add') { drawAdd($('#adOp').value, t.value); return; }
+  const e = S.ed[UI.ed];
+  if (!e || UI.sh?.k !== 'vol') return;
+  const n = UI.sh.n;
+  if (t.dataset.cv) {
+    const file = t.files && t.files[0];
+    if (!file) return;
+    const id = e.id + '_' + n;
+    note('Salvo la foto…');
+    try { const d = await shrink(file); const r = await api('PUT', `/api/cover/${encodeURIComponent(id)}`, { data: d }); S.cover[id] = r.cover; note(''); render(); drawVol(); }
+    catch (err) { note(err?.message || 'Non riesco a leggere questa immagine.'); }
+    return;
+  }
+  if (t.dataset.i) {
+    put('edizioni', e.id, { ...e, items: (e.items || []).map((i) => (+i.n === n ? { ...i, [t.dataset.i]: t.value.trim() } : i)) });
+    $('#shT').textContent = e.nome + ' · ' + label(S.ed[e.id], n);
+    return;
+  }
+  const sec = t.closest('#shB [data-v]'), f = t.dataset.f;
+  if (!sec || !f) return;
+  const v = sec.dataset.v;
+  if (f === 'own' || f === 'wish' || f === 'letto') { await setCopy(e, n, v, { [f]: t.checked }); drawVol(); return; }
+  setCopy(e, n, v, { [f]: f === 'prezzo' ? (t.value === '' ? null : Math.round(+t.value * 100) / 100) : t.value.trim() });
+});
+
+document.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, d = Object.fromEntries(new FormData(f));
+  if (f.id === 'fAuth') {
+    const err = $('#aErr'); err.textContent = '';
+    try { await api('POST', f.dataset.setup === '1' ? '/api/setup' : '/api/login', d); await boot(); }
+    catch (e) { err.textContent = e.message; }
+    return;
+  }
+  if (f.id === 'fPw') { try { await api('POST', '/api/me/password', d); closeSheet(); note('Password cambiata.'); } catch (e) { note(e.message); } return; }
+  if (f.id === 'fSearch') { doSearch(d.q); return; }
+  if (f.id === 'fIsbn') { if (camStop) { try { camStop(); } catch {} camStop = null; } handleIsbn(d.isbn); return; }
+  if (f.id === 'fAdd') { saveAdd(d); return; }
+  if (f.id === 'fOp') {
+    const old = UI.sh.id ? S.opere[UI.sh.id] : null, id = old ? old.id : uid(d.nome);
+    put('opere', id, { ...(old || { ordine: Object.keys(S.opere).length + 1 }), nome: d.nome.trim(), autore: d.autore.trim(), jp: num(d.jp), jpStato: d.jpStato.trim(), note: d.note.trim() });
+    closeSheet(); UI.op = id; UI.ed = null; render(); scrollTo(0, 0);
+  }
+  if (f.id === 'fEd') {
+    const old = UI.sh.id ? S.ed[UI.sh.id] : null, id = old ? old.id : uid((S.opere[UI.op]?.nome || '') + ' ' + d.nome);
+    put('edizioni', id, { ...(old || { opera: UI.op, ordine: eds(UI.op).length + 1, items: [] }), nome: d.nome.trim(), tipo: d.tipo, editore: d.editore.trim(), lingua: d.lingua.trim(), usciti: num(d.usciti), previsti: num(d.previsti), stato: d.stato.trim(), colore: hex(d.colore), note: d.note.trim(), verifica: !!d.verifica });
+    closeSheet(); UI.ed = id; render();
+  }
+  if (f.id === 'fIt') {
+    const e = S.ed[UI.ed], n = Math.max(0, ...nums(e)) + 1;
+    put('edizioni', e.id, { ...e, items: [...(e.items || []), { n, t: d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, '') }] });
+    if (d.own) setCopy(S.ed[e.id], n, 'Regolare', { own: true });
+    closeSheet();
+  }
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+boot();

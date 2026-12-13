@@ -1,0 +1,23 @@
+name = "mymanga"
+main = "src/worker.js"
+compatibility_date = "2025-10-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+# le chiamate /api/* vanno sempre al Worker
+run_worker_first = ["/api/*"]
+
+# Le migrazioni del database le applica il Worker da solo al primo avvio (src/migrate.js)
+[[d1_databases]]
+binding = "DB"
+database_name = "mymanga"
+database_id = "796b652c-f9c4-4b7c-96bb-4b17e0445361"
+migrations_dir = "migrations"
+
+[vars]
+# Protezione delle password: 20000 per il piano gratuito di Workers (limite 10 ms di CPU).
+PBKDF2_ITERATIONS = "20000"
+# Al primo avvio, se la libreria è vuota, carica il catalogo di partenza (src/seed.js).
+SEED_CATALOG = "1"
