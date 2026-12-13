@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.6.1', date: '2026-12-13', title: 'One Piece 20th Anniversary Silver',
+    groups: [
+      ['One Piece', [
+        'Aggiunta tra le variant del volume 1 la «20th Anniversary Limited Edition - Silver» (Star Comics, 2017), con il suo codice: premi «Copertine» nell\'edizione Variant per scaricare la copertina.',
+      ]],
+    ],
+  },
+  {
     version: '1.6', date: '2026-12-13', title: 'Volumi raggruppati',
     groups: [
       ['Edizioni speciali', [
