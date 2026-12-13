@@ -17,7 +17,7 @@ const EDIZIONI = [
   ed('op-iosono', 'one-piece', 'Io sono One Piece', 'regolare', { editore: 'Mondadori', usciti: 3, previsti: 3, stato: 'Completa', note: 'I primi volumi di One Piece in formato grande cartonato (dal 2018). Scansiona il codice di ogni volume per titolo e copertina.', verifica: true, ordine: 5, isbns: { 2: '9788804717102', 3: '9788804721512' } }),
   ed('op-iosono-ink', 'one-piece', 'Io sono One Piece – Oscar Ink', 'regolare', { editore: 'Mondadori · Oscar Ink', usciti: 3, previsti: 3, stato: 'Completa', note: 'Edizione Oscar Ink (dal 2024). Vol. 1: ISBN 9788804792154. Scansiona il codice di ogni volume per titolo e copertina.', verifica: true, ordine: 6, isbns: { 1: '9788804792154', 2: '9788804802273', 3: '9788804812227' } }),
   ed('op-databook', 'one-piece', 'Data Book', 'speciale', { colore: '#0f766e', note: 'Aggiungi i tuoi Data Book con «+ Volume».', ordine: 5 }),
-  ed('op-colorbook', 'one-piece', 'Color Book', 'speciale', { colore: '#ea580c', note: 'Aggiungi i tuoi Color Book con «+ Volume».', ordine: 6 }),
+  ed('op-colorbook', 'one-piece', 'Color Walk', 'speciale', { colore: '#ea580c', note: 'Aggiungi i tuoi Color Walk con «+ Volume».', ordine: 6 }),
   ed('op-spinoff', 'one-piece', 'Spin-off', 'speciale', { colore: '#64748b', note: 'Aggiungi gli spin-off con «+ Volume».', ordine: 7 }),
   ed('op-mondo', 'one-piece', 'Volume 1 nel mondo', 'mondo', { lingua: '', colore: '#d62d1e', note: 'Ci sono altre lingue che non ricordi? Aggiungile con «+ Lingua».', ordine: 8, items: [
     { n: 1, t: 'Giapponese', ed: 'Shueisha', isbn: '' }, { n: 2, t: 'Inglese', ed: 'Viz Media', isbn: '' }, { n: 3, t: 'Francese', ed: 'Glénat', isbn: '' },

@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.3', date: '2026-12-13', title: 'Color Walk',
+    groups: [['Modifiche', ['La sezione «Color Book» di One Piece ora si chiama «Color Walk», il vero titolo degli artbook.']]],
+  },
+  {
     version: '1.7.2', date: '2026-12-13', title: 'Copertine dei romanzi',
     groups: [
       ['Correzioni', [
