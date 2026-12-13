@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7.7', date: '2026-12-14', title: 'Più copie dello stesso volume',
+    groups: [['Volume', [
+      'Nuovo campo «Copie» in ogni versione che hai: se hai due copie dello stesso volume scrivi 2.',
+      'Sotto la copertina compare «×3» quando di quel volume hai più copie (variant comprese); nelle statistiche e nell\'esportazione per Excel le copie contano tutte.',
+    ]]],
+  },
+  {
     version: '1.7.6', date: '2026-12-14', title: 'Variant italiane',
     groups: [['One Piece', ['Variant: aggiunte, se mancavano, le Celebration Edition dei vol. 98, 99 e 100, la Variant Cover del 111 e la Limited Edition del 114.']]],
   },
@@ -300,6 +307,7 @@ function del(col, id) {
     .catch((e) => { note('Eliminazione non riuscita: ' + e.message); refresh(); });
   return pend[p];
 }
+const qty = (c) => Math.max(1, Math.floor(+c.q || 1));
 function setCopy(e, n, v, patch) {
   const id = cid(e.id, n, v);
   const base = S.copie[id] || { ed: e.id, opera: e.opera, n, v, own: false, wish: false };
@@ -411,11 +419,12 @@ function tile(e, n, act = 'vol') {
   const cs = at(e, n), own = cs.some((x) => x.own), w = !own && cs.some((x) => x.wish), it = itemOf(e, n);
   const variant = cs.some((x) => x.own && x.v !== 'Regolare');
   const unread = own && !cs.some((x) => x.own && x.letto);
-  return `<button class="cv${own ? '' : ' off'}" data-a="${act}" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' : w ? ', nella wishlist' : ', mancante'))}">${coverHtml(e, n, variant ? 'VAR' : '')}<span class="num">${unread ? '<i title="Da leggere"></i>' : ''}${esc(it ? it.t : n)}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
+  const tot = cs.reduce((s, x) => s + (x.own ? qty(x) : 0), 0);
+  return `<button class="cv${own ? '' : ' off'}" data-a="${act}" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' + (tot > 1 ? ', ' + tot + ' copie' : '') : w ? ', nella wishlist' : ', mancante'))}">${coverHtml(e, n, variant ? 'VAR' : '')}<span class="num">${unread ? '<i title="Da leggere"></i>' : ''}${esc(it ? it.t : n)}${tot > 1 ? `<small class="qt">×${tot}</small>` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
 }
 function row(e, n) {
   const all = at(e, n), cs = all.filter((x) => x.own), own = cs.length > 0, w = !own && all.some((x) => x.wish), it = itemOf(e, n), spent = cs.reduce((s, x) => s + (+x.prezzo || 0), 0);
-  return `<button class="lr${own ? ' on' : ' off'}" data-a="vol" data-id="${esc(e.id)}" data-n="${n}">${coverHtml(e, n)}<span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v).join(', ')) + (cs.some((x) => x.letto) ? ' · letto' : ' · da leggere') : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${spent ? eur(spent) : ''}</span><span class="ck">${own ? ICON.check : ''}</span></button>`;
+  return `<button class="lr${own ? ' on' : ' off'}" data-a="vol" data-id="${esc(e.id)}" data-n="${n}">${coverHtml(e, n)}<span class="lt"><b>${esc(label(e, n))}</b><span class="mut">${own ? esc(cs.map((x) => x.v + (qty(x) > 1 ? ' ×' + qty(x) : '')).join(', ')) + (cs.some((x) => x.letto) ? ' · letto' : ' · da leggere') : w ? 'Nella wishlist' : 'Mancante'}${it && it.ed ? ' · ' + esc(it.ed) : ''}</span></span><span class="lp">${spent ? eur(spent) : ''}</span><span class="ck">${own ? ICON.check : ''}</span></button>`;
 }
 
 // Spostare un elemento (variant, speciale…) in un'altra edizione della stessa serie, con copie e copertina
@@ -559,7 +568,7 @@ function vStat() {
   let vol = 0, cop = 0, sp = 0, rd = 0, ur = 0;
   const yr = {}, per = [];
   for (const o of opsSorted()) { const p = progOp(o); vol += p.own; per.push({ o, ...p }); }
-  for (const c of Object.values(S.copie)) if (c.own) { cop++; const pr = +c.prezzo || 0; sp += pr; c.letto ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
+  for (const c of Object.values(S.copie)) if (c.own) { cop += qty(c); const pr = +c.prezzo || 0; sp += pr; c.letto ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
   const ys = Object.keys(yr).sort(), mx = Math.max(1, ...Object.values(yr));
   return `<div class="wrap"><h2 class="pt">Statistiche</h2><div class="figs"><div class="fig"><b>${vol}</b>volumi</div><div class="fig"><b>${cop}</b>copie, variant comprese</div><div class="fig"><b>${eur(sp)}</b>spesa registrata</div><div class="fig"><b>${ur}</b>da leggere · ${rd} letti</div></div>
   <h3 class="sec">Completamento</h3><div class="card">${per.map((x) => `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${pct(x)}%"></i></span><b>${pct(x)}%</b></div>`).join('') || '<p>Nessuna serie.</p>'}</div>
@@ -663,7 +672,7 @@ function drawVol() {
     const c = S.copie[cid(e.id, n, v)] || {};
     const known = v === 'Regolare' || (e.extra || []).some((x) => +x.n === n && x.v === v);
     h += `<section class="ver" data-v="${esc(v)}"><div class="vh"><b>${esc(v === 'Regolare' ? 'Versione regolare' : v)}</b><label class="ck2"><input type="checkbox" data-f="own" ${c.own ? 'checked' : ''}> Ce l'ho</label>${c.own ? `<label class="ck2"><input type="checkbox" data-f="letto" ${c.letto ? 'checked' : ''}> Letto</label>` : `<label class="ck2"><input type="checkbox" data-f="wish" ${c.wish ? 'checked' : ''}> Lo voglio</label>`}</div>
-    ${c.own ? `<div class="fl"><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
+    ${c.own ? `<div class="fl"><label>Copie<input data-f="q" type="number" inputmode="numeric" min="1" max="99" step="1" value="${qty(c)}"></label><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
   }
   h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
   if (it) {
@@ -983,11 +992,11 @@ function shrink(file, max = 1400, q = 0.88) {
 // ---------- export ----------
 function csv() {
   const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const L = [['Serie', 'Edizione', 'Numero', 'Titolo', 'Versione', 'Posseduto', 'Wishlist', 'Prezzo', 'Data acquisto', 'Letto', 'ISBN', 'Note'].map(q).join(';')];
+  const L = [['Serie', 'Edizione', 'Numero', 'Titolo', 'Versione', 'Posseduto', 'Copie', 'Wishlist', 'Prezzo', 'Data acquisto', 'Letto', 'ISBN', 'Note'].map(q).join(';')];
   for (const c of Object.values(S.copie)) {
     if (!c.own && !c.wish) continue;
     const e = S.ed[c.ed] || {}, o = S.opere[e.opera] || {}, it = S.ed[c.ed] ? itemOf(e, c.n) : null;
-    L.push([o.nome, e.nome, c.n, it ? it.t : '', c.v, c.own ? 'Sì' : 'No', c.wish ? 'Sì' : 'No', c.prezzo ? String(c.prezzo).replace('.', ',') : '', c.data, c.letto ? 'Sì' : 'No', c.isbn, c.note].map(q).join(';'));
+    L.push([o.nome, e.nome, c.n, it ? it.t : '', c.v, c.own ? 'Sì' : 'No', c.own ? qty(c) : '', c.wish ? 'Sì' : 'No', c.prezzo ? String(c.prezzo).replace('.', ',') : '', c.data, c.letto ? 'Sì' : 'No', c.isbn, c.note].map(q).join(';'));
   }
   return '﻿' + L.join('\r\n');
 }
@@ -1165,6 +1174,7 @@ document.addEventListener('change', async (ev) => {
   if (!sec || !f) return;
   const v = sec.dataset.v;
   if (f === 'own' || f === 'wish' || f === 'letto') { await setCopy(e, n, v, { [f]: t.checked }); drawVol(); return; }
+  if (f === 'q') { const k = Math.min(99, Math.max(1, Math.floor(+t.value || 1))); t.value = k; await setCopy(e, n, v, { q: k > 1 ? k : null }); render(); return; }
   setCopy(e, n, v, { [f]: f === 'prezzo' ? (t.value === '' ? null : Math.round(+t.value * 100) / 100) : t.value.trim() });
 });
 
