@@ -4,6 +4,7 @@ import * as auth from './auth.js';
 import * as lib from './library.js';
 import * as cov from './covers.js';
 import * as bk from './backup.js';
+import * as ac from './animeclick.js';
 import { ensureMigrated } from './migrate.js';
 
 // [metodo, percorso, gestore, pubblico?]
@@ -26,6 +27,8 @@ const routes = [
   ['DELETE', '/api/cover/:id', cov.deleteCover],
   ['POST', '/api/cover/:id/fetch', cov.fetchCover],
   ['POST', '/api/cover/:id/auto', cov.autoCover],
+  ['GET', '/api/ac/:opera', ac.groups],
+  ['POST', '/api/cover/:id/ac', ac.cover],
 
   ['GET', '/api/backup', bk.backupDownload],
   ['POST', '/api/backup/restore', bk.backupRestore],

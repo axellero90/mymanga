@@ -146,6 +146,37 @@ await step('copertine automatiche: prende solo il volume giusto (numero, edizion
   assert.equal((await me('POST', '/api/cover/nessuna_1/auto', {})).status, 404);
 });
 
+await step('AnimeClick: legge le edizioni, aggiorna i totali e prende le copertine giuste', async () => {
+  const op = (await all()).opere.find((o) => o.id === 'one-piece');
+  assert.match(op.animeclick, /animeclick\.it\/manga\/9556/);
+  const g = ok(await me('GET', '/api/ac/one-piece')).groups;
+  const by = Object.fromEntries(g.map((x) => [x.prefix, x]));
+  assert.equal(by['One Piece'].max, 3);
+  assert.equal(by['One Piece'].covers, 2);
+  assert.equal(by['One Piece New Edition'].max, 112);
+  assert.equal(by['One Piece (Gazzetta dello Sport)'].max, 2, 'le ristampe non contano nel totale');
+  assert.ok(by['(volumi unici)'].titles.includes('One Piece Strong World'));
+  const pages = () => calls().filter((u) => u.includes('/manga/9556')).length;
+  const before = pages();
+  ok(await me('GET', '/api/ac/one-piece'));
+  assert.equal(pages(), before, 'la pagina non si rilegge prima di 12 ore');
+  // senza collegamento dell'edizione: errore chiaro
+  assert.equal((await me('POST', '/api/cover/op-new_112/ac', {})).status, 400);
+  const d = await all();
+  const ed = (id) => d.edizioni.find((x) => x.id === id);
+  ok(await me('PUT', '/api/doc/edizioni/op-new', { ...ed('op-new'), ac: 'One Piece New Edition' }));
+  assert.ok(ok(await me('POST', '/api/cover/op-new_112/ac', {})).cover, 'immagine grande assente: usa la miniatura');
+  ok(await me('PUT', '/api/doc/edizioni/op-gazzetta', { ...ed('op-gazzetta'), ac: 'One Piece (Gazzetta dello Sport)' }));
+  ok(await me('POST', '/api/cover/op-gazzetta_1/ac', {}));
+  assert.ok(calls().some((u) => u.includes('3068173')) && !calls().some((u) => u.includes('3083917')), "preferisce l'originale alla ristampa");
+  ok(await me('PUT', '/api/doc/edizioni/op-blu', { ...ed('op-blu'), ac: 'One Piece' }));
+  assert.equal(ok(await me('POST', '/api/cover/op-blu_3/ac', {})).cover, null, 'senza copertina su AnimeClick → niente');
+  assert.equal(ok(await me('POST', '/api/cover/op-blu_99/ac', {})).cover, null);
+  assert.equal((await me('GET', '/api/ac/sakamoto-days')).status, 400, 'serie non collegata');
+  ok(await me('PUT', '/api/doc/opere/sakamoto-days', { ...d.opere.find((o) => o.id === 'sakamoto-days'), animeclick: 'https://www.animeclick.it/manga/11111/sakamoto-days' }));
+  assert.equal((await me('GET', '/api/ac/sakamoto-days')).status, 400, 'pagina che non risponde');
+});
+
 await step('backup: scarica, ripristina (anche il formato della prima versione) e torna uguale', async () => {
   const before = await all();
   const bk = await me('GET', '/api/backup');

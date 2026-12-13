@@ -13,7 +13,7 @@ export function allowedHost(u) {
   try { url = new URL(u); } catch { return false; }
   if (url.protocol !== 'https:') return false;
   const h = url.hostname;
-  return h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org');
+  return h === 'www.animeclick.it' || h === 'animeclick.it' || h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org');
 }
 
 const doFetch = (ctx) => ctx.env.FETCH || fetch;
@@ -267,3 +267,5 @@ export async function autoCover(ctx) {
   }
   return json({ cover: null });
 }
+
+export { download as downloadImage, save as saveCover, coverId as coverParts };

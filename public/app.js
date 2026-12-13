@@ -3,6 +3,17 @@
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.2', date: '2026-12-13', title: 'Copertine da AnimeClick',
+    groups: [
+      ['Copertine', [
+        '«Cerca copertine» ora le prende da AnimeClick, che ha quelle delle edizioni italiane (blu, New Edition, Gazzetta…); Google Books resta come riserva.',
+        'La prima volta ti chiede quale edizione di AnimeClick corrisponde alla tua, poi non più.',
+        'Se su AnimeClick risultano più volumi usciti, il totale dell\'edizione si aggiorna da solo.',
+        'In «Modifica serie» c\'è il link AnimeClick: One Piece, Dandadan e Solo Leveling sono già collegate.',
+      ]],
+    ],
+  },
+  {
     version: '1.1', date: '2026-12-13', title: 'Copertine in un colpo',
     groups: [
       ['Copertine', [
@@ -214,7 +225,7 @@ function vAltro() {
   <div class="acts"><a class="btn pri" href="/api/backup" download>Scarica backup</a><button class="btn" data-a="xcsv">Esporta per Excel</button><label class="btn">Ripristina backup<input type="file" accept=".json,application/json" id="imp" hidden></label></div>
   <h3 class="sec">Account</h3><p class="mut">${esc(ME?.email || '')}</p><div class="acts"><button class="btn" data-a="pw">Cambia password</button><button class="btn" data-a="logout">Esci</button></div>
   <h3 class="sec">Novità</h3><div class="news">${CHANGELOG.map((c) => `<h4>${esc(c.version)} · ${esc(c.title)} <span class="small">${esc(c.date.split('-').reverse().join('/'))}</span></h4>${c.groups.map(([g, l]) => `<p class="small"><b>${esc(g)}</b></p><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('')}`).join('')}</div>
-  <p class="small">Dati e copertine dei libri: Open Library e Google Books.</p></div>`;
+  <p class="small">Copertine e totali delle edizioni italiane: AnimeClick.it. Dati dei libri dal codice a barre: Open Library e Google Books.</p></div>`;
 }
 
 // ======================= accesso =======================
@@ -298,26 +309,74 @@ async function doSearch(q) {
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 
-// Cerca le copertine di tutti i volumi dell'edizione che non ce l'hanno, una per volta
-async function autoCovers() {
+// Copertine di un'intera edizione: prima da AnimeClick (edizioni italiane), poi da Google Books / Open Library
+const nrm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const SPECIALI = /new edition|gazzetta|variant|limited|deluxe|celebration|perfect|ultimate|box|color/;
+function guessAc(e, gs) {
+  if (isItems(e)) return gs.find((g) => g.prefix === '(volumi unici)')?.prefix || '';
+  const serie = nrm(S.opere[e.opera]?.nome).split(' '), name = nrm(e.nome + ' ' + (e.editore || ''));
+  let best = '', score = 0;
+  for (const g of gs) {
+    if (g.prefix === '(volumi unici)') continue;
+    const extra = nrm(g.prefix).split(' ').filter((w) => w && !serie.includes(w) && w.length > 1);
+    let sc;
+    if (!extra.length) sc = e.tipo === 'regolare' && !SPECIALI.test(nrm(e.nome)) ? 0.5 : 0;
+    else sc = extra.every((w) => name.includes(w)) ? extra.length : 0;
+    if (sc > score) { score = sc; best = g.prefix; }
+  }
+  return best;
+}
+function autoCovers() {
+  const e = S.ed[UI.ed], o = S.opere[e.opera] || {};
+  if (!o.animeclick) {
+    UI.sh = { k: 'aclink' };
+    openSheet('Cerca copertine', `<p>Le copertine delle edizioni italiane le trovo su AnimeClick. Incolla il link della scheda di <b>${esc(o.nome)}</b> su AnimeClick (inizia con https://www.animeclick.it/manga/…).</p><form class="fm" id="fAcLink"><label>Link AnimeClick<input name="u" inputmode="url" autocomplete="off" placeholder="https://www.animeclick.it/manga/…"></label><button class="btn pri">Collega e continua</button></form><p><button class="btn" data-a="autogo">Cerca solo su Google Books</button></p>`);
+    return;
+  }
+  if (!e.ac) { acMap(); return; }
+  runAuto();
+}
+async function acMap(refresh) {
+  const e = S.ed[UI.ed];
+  const job = { k: 'acmap' };
+  UI.sh = job;
+  openSheet('Collega ad AnimeClick', '<p class="small">Leggo la pagina delle edizioni su AnimeClick…</p>');
+  try {
+    const r = await api('GET', `/api/ac/${encodeURIComponent(e.opera)}${refresh ? '?refresh=1' : ''}`);
+    if (UI.sh !== job) return;
+    const gs = r.groups.filter((g) => isItems(e) || g.prefix !== '(volumi unici)');
+    const guess = guessAc(e, gs);
+    job.groups = gs;
+    $('#shB').innerHTML = `<p>Quale di queste edizioni di AnimeClick è <b>${esc(e.nome)}</b>? Lo chiedo solo la prima volta.</p><div class="list">${gs.map((g) => `<label class="lr"><input type="radio" name="acg" value="${esc(g.prefix)}" ${g.prefix === guess ? 'checked' : ''}><span class="lt"><b>${esc(g.prefix)}</b><span class="mut">${g.max ? 'fino al n. ' + g.max : g.count + ' volumi'} · ${g.covers} copertine</span></span></label>`).join('')}</div><p><button class="btn pri" data-a="acuse">Usa questa e cerca le copertine</button></p><p><button class="btn" data-a="autogo">Nessuna: cerca solo su Google Books</button></p><p class="small">Fonte: AnimeClick.it${r.stale ? ' (copia salvata: la pagina ora non risponde)' : ''}.</p>`;
+  } catch (err) {
+    if (UI.sh !== job) return;
+    $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p><p><button class="btn" data-a="aclinkedit">Cambia il link AnimeClick</button> <button class="btn" data-a="autogo">Cerca solo su Google Books</button></p>`;
+  }
+}
+async function runAuto(onlyGoogle) {
   const e = S.ed[UI.ed];
   const todo = nums(e).filter((n) => !S.cover[e.id + '_' + n]);
-  if (!todo.length) { note('Tutti i volumi hanno già la copertina.'); return; }
+  if (!todo.length) { closeSheet(); note('Tutti i volumi hanno già la copertina.'); return; }
   const job = { k: 'auto', stop: false };
   UI.sh = job;
-  let found = 0, done = 0;
-  openSheet('Cerca copertine', `<p>Cerco la copertina di ${todo.length} volumi che non ce l'hanno. Tengo solo quelle con stessa serie, stesso numero ed editore: le altre restano da fare a mano.</p><p><b id="apr">0 su ${todo.length}</b> · <span id="afd">trovate 0</span></p><button class="btn" data-a="astop">Ferma</button>`);
+  const useAc = !onlyGoogle && !!e.ac;
+  let fa = 0, fg = 0, done = 0;
+  openSheet('Cerca copertine', `<p>Cerco la copertina di ${todo.length} volumi che non ce l'hanno${useAc ? ', prima su AnimeClick e poi su Google Books' : ' su Google Books e Open Library'}.</p><p><b id="apr">0 su ${todo.length}</b> · <span id="afd">trovate 0</span></p><button class="btn" data-a="astop">Ferma</button>`);
   for (const n of todo) {
     if (UI.sh !== job || job.stop) break;
     const id = e.id + '_' + n;
-    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/auto`, {}); if (r.cover) { S.cover[id] = r.cover; found++; render(); } } catch {}
+    let got = null;
+    if (useAc) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {})).cover; if (got) fa++; } catch {} }
+    if (!got) { try { got = (await api('POST', `/api/cover/${encodeURIComponent(id)}/auto`, {})).cover; if (got) fg++; } catch {} }
+    if (got) { S.cover[id] = got; render(); }
     done++;
     if (UI.sh !== job) break;
     $('#apr').textContent = `${done} su ${todo.length}`;
-    $('#afd').textContent = `trovate ${found}`;
-    await new Promise((r) => setTimeout(r, 250));
+    $('#afd').textContent = `trovate ${fa + fg}`;
+    await new Promise((r) => setTimeout(r, 200));
   }
-  if (UI.sh === job) $('#shB').innerHTML = `<p>Fatto: ${found === 1 ? "1 copertina trovata" : found + " copertine trovate"} su ${done} volumi cercati.</p>${found < done ? '<p class="small">Per gli altri apri il volume e usa «Cerca copertina» (puoi scegliere tu tra i risultati) oppure scatta una foto. Se ne vedi una sbagliata, aprila e cambiala.</p>' : ''}<button class="btn pri" data-a="close">Chiudi</button>`;
+  const found = fa + fg;
+  if (UI.sh === job) $('#shB').innerHTML = `<p>Fatto: ${found === 1 ? '1 copertina trovata' : found + ' copertine trovate'} su ${done} volumi cercati${useAc ? ` (${fa} da AnimeClick, ${fg} da Google Books)` : ''}.</p>${found < done ? '<p class="small">Per gli altri apri il volume e usa «Cerca copertina» (scegli tu tra i risultati) oppure scatta una foto. Se ne vedi una sbagliata, aprila e cambiala.</p>' : ''}<button class="btn pri" data-a="close">Chiudi</button>`;
 }
 
 // ---------- scanner ----------
@@ -447,6 +506,7 @@ function formEd(e) {
   <div class="two"><label>Stato<input name="stato" value="${esc(x.stato || '')}" placeholder="In corso, conclusa…"></label><label>Colore<input name="colore" type="color" value="${hex(x.colore)}"></label></div>
   <label>Note<textarea name="note" rows="2">${esc(x.note || '')}</textarea></label>
   <label class="ck2"><input type="checkbox" name="verifica" ${x.verifica ? 'checked' : ''}> Totale da verificare</label>
+  ${x.ac ? `<label class="ck2"><input type="checkbox" name="unac"> Scollega da AnimeClick («${esc(x.ac)}»)</label>` : ''}
   <button class="btn pri">Salva</button>${e ? `<button type="button" class="btn danger" data-a="deled">${UI.del ? 'Tocca di nuovo: elimina edizione e copie' : 'Elimina edizione'}</button>` : ''}</form>`);
 }
 function formOp(o) {
@@ -454,6 +514,7 @@ function formOp(o) {
   const x = o || {};
   openSheet(o ? 'Modifica serie' : 'Nuova serie', `<form class="fm" id="fOp"><label>Titolo<input name="nome" required value="${esc(x.nome || '')}"></label><label>Autore<input name="autore" value="${esc(x.autore || '')}"></label>
   <div class="two"><label>Volumi in Giappone<input name="jp" type="number" inputmode="numeric" min="0" value="${esc(x.jp ?? '')}"></label><label>Stato in Giappone<input name="jpStato" value="${esc(x.jpStato || '')}"></label></div>
+  <label>Link AnimeClick (per copertine e totali)<input name="animeclick" inputmode="url" autocomplete="off" value="${esc(x.animeclick || '')}" placeholder="https://www.animeclick.it/manga/…"></label>
   <label>Note<textarea name="note" rows="2">${esc(x.note || '')}</textarea></label><button class="btn pri">Salva</button>${o ? `<button type="button" class="btn danger" data-a="delop">${UI.del ? 'Tocca di nuovo: elimina serie, edizioni e copie' : 'Elimina serie'}</button>` : ''}</form>`);
 }
 function formItem(e) {
@@ -535,6 +596,18 @@ document.addEventListener('click', async (ev) => {
     case 'scan': scan(); break;
     case 'cfind': findCover(); break;
     case 'autocv': autoCovers(); break;
+    case 'autogo': runAuto(true); break;
+    case 'aclinkedit': { const o = S.opere[e.opera]; UI.sh = { k: 'aclink' }; openSheet('Link AnimeClick', `<form class="fm" id="fAcLink"><label>Link AnimeClick di ${esc(o.nome)}<input name="u" inputmode="url" autocomplete="off" value="${esc(o.animeclick || '')}"></label><button class="btn pri">Salva e continua</button></form>`); break; }
+    case 'acuse': {
+      const v = document.querySelector('input[name=acg]:checked')?.value;
+      if (!v) { note('Scegli una delle edizioni'); break; }
+      const g = (UI.sh.groups || []).find((x) => x.prefix === v);
+      const upd = { ...e, ac: v };
+      if (g && g.max && !isItems(e) && g.max > (+e.usciti || 0)) { upd.usciti = g.max; note(`Su AnimeClick risultano ${g.max} volumi: totale aggiornato.`); }
+      await put('edizioni', e.id, upd);
+      runAuto();
+      break;
+    }
     case 'astop': if (UI.sh?.k === 'auto') UI.sh.stop = true; b.textContent = 'Mi fermo…'; break;
     case 'backvol': UI.sh = { k: 'vol', n: UI.sh.n }; drawVol(); break;
     case 'pick': {
@@ -620,16 +693,24 @@ document.addEventListener('submit', async (ev) => {
   }
   if (f.id === 'fPw') { try { await api('POST', '/api/me/password', d); closeSheet(); note('Password cambiata.'); } catch (e) { note(e.message); } return; }
   if (f.id === 'fSearch') { doSearch(d.q); return; }
+  if (f.id === 'fAcLink') {
+    const m = /^https?:\/\/(?:www\.)?animeclick\.it\/manga\/\d+/.exec(String(d.u || '').trim());
+    if (!m) { note('Serve il link della scheda della serie: https://www.animeclick.it/manga/…'); return; }
+    const e = S.ed[UI.ed], o = S.opere[e.opera];
+    await put('opere', o.id, { ...o, animeclick: String(d.u).trim() });
+    acMap(true);
+    return;
+  }
   if (f.id === 'fIsbn') { if (camStop) { try { camStop(); } catch {} camStop = null; } handleIsbn(d.isbn); return; }
   if (f.id === 'fAdd') { saveAdd(d); return; }
   if (f.id === 'fOp') {
     const old = UI.sh.id ? S.opere[UI.sh.id] : null, id = old ? old.id : uid(d.nome);
-    put('opere', id, { ...(old || { ordine: Object.keys(S.opere).length + 1 }), nome: d.nome.trim(), autore: d.autore.trim(), jp: num(d.jp), jpStato: d.jpStato.trim(), note: d.note.trim() });
+    put('opere', id, { ...(old || { ordine: Object.keys(S.opere).length + 1 }), nome: d.nome.trim(), autore: d.autore.trim(), jp: num(d.jp), jpStato: d.jpStato.trim(), note: d.note.trim(), animeclick: /^https?:\/\/(?:www\.)?animeclick\.it\/manga\/\d+/.test(d.animeclick.trim()) ? d.animeclick.trim() : '' });
     closeSheet(); UI.op = id; UI.ed = null; render(); scrollTo(0, 0);
   }
   if (f.id === 'fEd') {
     const old = UI.sh.id ? S.ed[UI.sh.id] : null, id = old ? old.id : uid((S.opere[UI.op]?.nome || '') + ' ' + d.nome);
-    put('edizioni', id, { ...(old || { opera: UI.op, ordine: eds(UI.op).length + 1, items: [] }), nome: d.nome.trim(), tipo: d.tipo, editore: d.editore.trim(), lingua: d.lingua.trim(), usciti: num(d.usciti), previsti: num(d.previsti), stato: d.stato.trim(), colore: hex(d.colore), note: d.note.trim(), verifica: !!d.verifica });
+    put('edizioni', id, { ...(old || { opera: UI.op, ordine: eds(UI.op).length + 1, items: [] }), nome: d.nome.trim(), tipo: d.tipo, editore: d.editore.trim(), lingua: d.lingua.trim(), usciti: num(d.usciti), previsti: num(d.previsti), stato: d.stato.trim(), colore: hex(d.colore), note: d.note.trim(), verifica: !!d.verifica, ac: d.unac ? '' : (old?.ac || '') });
     closeSheet(); UI.ed = id; render();
   }
   if (f.id === 'fIt') {

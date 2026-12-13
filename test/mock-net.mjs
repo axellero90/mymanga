@@ -10,6 +10,17 @@ import path from 'node:path';
 export const calls = [];
 const log = () => { if (process.env.DATA_DIR) fs.writeFileSync(path.join(process.env.DATA_DIR, 'calls.json'), JSON.stringify(calls)); };
 
+const AC_PAGE = `<html><body><table>
+<tr><td><a href="/edizione/9114/one-piece"><img class="cover" src="https://www.animeclick.it/images/Manga_Cover/One Piece 1.jpg" alt=""></a></td><td><a href="https://www.animeclick.it/edizione/9114/one-piece">One Piece  1</a> <span>Primo</span></td><td>3,90 &euro;</td></tr>
+<tr><td><img src="https://www.animeclick.it/images/Manga_Cover/One Piece 2.jpg"></td><td><a href="https://www.animeclick.it/edizione/9115/one-piece">One Piece 2</a></td></tr>
+<tr><td><img data-src="/immagini/manga/One_Piece/edizioni/One Piece New Edition-edizione-3112147-thumb-mini.jpg" src="/img/blank.gif"></td><td><a href="/edizione/3112147/one-piece-new-edition">One Piece New Edition 112</a></td></tr>
+<tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/One Piece Gazzetta dello Sport-edizione-3083917.jpg"></td><td><a href="/edizione/3083917/x">One Piece (Gazzetta dello Sport) 1 (1&deg; Ristampa)</a></td></tr>
+<tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/One Piece Gazzetta dello Sport-edizione-3068173.jpg"></td><td><a href="/edizione/3068173/x">One Piece (Gazzetta dello Sport) 1</a></td></tr>
+<tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/One Piece Gazzetta dello Sport-edizione-3068174.jpg"></td><td><a href="/edizione/3068174/x">One Piece (Gazzetta dello Sport) 2</a></td></tr>
+<tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece/edizioni/Strong World-edizione-1.jpg"></td><td><a href="/edizione/777/x">One Piece Strong World</a></td></tr>
+<tr><td></td><td><a href="/edizione/9116/one-piece">One Piece 3</a></td></tr>
+</table></body></html>`;
+
 export async function mockFetch(input, init = {}) {
   const url = new URL(typeof input === 'string' ? input : input.url);
   calls.push(url.href);
@@ -37,6 +48,10 @@ export async function mockFetch(input, init = {}) {
   if (h === 'openlibrary.org' && p === '/search.json') return js({ docs: [{ title: 'Dandadan 3', cover_i: 456, isbn: ['9788834900000'] }] });
   if (h === 'covers.openlibrary.org' && p === '/b/id/123-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://ia800100.us.archive.org/view/123.jpg' } });
   if (h === 'covers.openlibrary.org' && p === '/b/id/666-M.jpg') return new Response(null, { status: 302, headers: { location: 'https://evil.example/x.jpg' } });
+  if (h === 'www.animeclick.it' && p === '/manga/9556/one-piece/edizioni') return new Response(AC_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  if (h === 'www.animeclick.it' && p.startsWith('/manga/')) return new Response('nope', { status: 404 });
+  if (h === 'www.animeclick.it' && p.endsWith('3112147.jpg')) return new Response('not found', { status: 404 });
+  if (h === 'www.animeclick.it') return new Response(jpeg(8000), { headers: { 'content-type': 'image/jpeg' } });
   if (h === 'ia800100.us.archive.org') return new Response(jpeg(7000), { headers: { 'content-type': 'image/jpeg' } });
   if (h === 'books.google.com') return new Response(jpeg(5000), { headers: { 'content-type': 'image/jpeg' } });
   if (h === 'covers.openlibrary.org') return new Response('not found', { status: 404 });

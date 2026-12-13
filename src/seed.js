@@ -2,9 +2,9 @@
 // I totali segnati "verifica" vanno controllati: le fonti arrivavano a fine 2026.
 
 const OPERE = [
-  { id: 'one-piece', nome: 'One Piece', autore: 'Eiichirō Oda', jp: 115, jpStato: 'In corso', note: '', ordine: 1 },
-  { id: 'dandadan', nome: 'Dandadan', autore: 'Yukinobu Tatsu', jp: null, jpStato: 'In corso', note: '', ordine: 2 },
-  { id: 'solo-leveling', nome: 'Solo Leveling', autore: 'Chugong · Dubu (Redice Studio)', jp: null, jpStato: '', note: 'Opera coreana. In Italia Star Comics ha diviso ogni volume originale in due, quindi i volumi italiani sono il doppio.', ordine: 3 },
+  { id: 'one-piece', nome: 'One Piece', autore: 'Eiichirō Oda', jp: 115, jpStato: 'In corso', note: '', ordine: 1, animeclick: 'https://www.animeclick.it/manga/9556/one-piece/edizioni' },
+  { id: 'dandadan', nome: 'Dandadan', autore: 'Yukinobu Tatsu', jp: null, jpStato: 'In corso', note: '', ordine: 2, animeclick: 'https://www.animeclick.it/manga/38190/dandadan/edizioni' },
+  { id: 'solo-leveling', nome: 'Solo Leveling', autore: 'Chugong · Dubu (Redice Studio)', jp: null, jpStato: '', note: 'Opera coreana. In Italia Star Comics ha diviso ogni volume originale in due, quindi i volumi italiani sono il doppio.', ordine: 3, animeclick: 'https://www.animeclick.it/manga/27917/solo-leveling/edizioni' },
   { id: 'sakamoto-days', nome: 'Sakamoto Days', autore: 'Yuto Suzuki', jp: 29, jpStato: 'Ultimo volume (31) previsto ad aprile 2027', note: '', ordine: 4 },
 ];
 
