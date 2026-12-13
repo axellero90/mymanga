@@ -203,7 +203,9 @@ await step('Io sono One Piece: due edizioni da 3 volumi; copertina dal codice vi
   const i = ok(await me('GET', '/api/isbn/9788804792154'));
   assert.equal(i.lu, true);
   assert.equal(i.covers[0], 'https://img2.libreriauniversitaria.it/BIT/500/215/9788804792154.jpg');
-  const r = ok(await me('POST', '/api/cover/op-iosono-ink_1/fetch', { isbn: '9788804792154' }));
+  assert.equal(d.edizioni.find((e) => e.id === 'op-iosono-ink').isbns['1'], '9788804792154');
+  // «Copertine» usa il codice conosciuto del volume
+  const r = ok(await me('POST', '/api/cover/op-iosono-ink_1/auto', {}));
   assert.equal(r.cover.source, 'img2.libreriauniversitaria.it');
 });
 

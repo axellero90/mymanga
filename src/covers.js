@@ -249,7 +249,7 @@ export async function autoCover(ctx) {
   const want = { serie: op.nome || '', n: c.n, titolo: item ? item.t : '', edNome: ed.nome || '', editore: (item && item.ed) || ed.editore || '' };
   if (!want.serie) throw bad('La serie non ha un titolo');
   const tries = [];
-  const isbnKnown = item?.isbn || (await ctx.db.prepare("SELECT json_extract(data,'$.isbn') AS i FROM copie WHERE ed = ? AND json_extract(data,'$.n') = ? AND json_extract(data,'$.isbn') <> '' LIMIT 1").bind(c.ed, c.n).first('i'));
+  const isbnKnown = item?.isbn || (ed.isbns && ed.isbns[c.n]) || (await ctx.db.prepare("SELECT json_extract(data,'$.isbn') AS i FROM copie WHERE ed = ? AND json_extract(data,'$.n') = ? AND json_extract(data,'$.isbn') <> '' LIMIT 1").bind(c.ed, c.n).first('i'));
   if (isbnKnown) {
     try { tries.push(...(await lookupIsbn(ctx, normIsbn(isbnKnown))).covers); } catch {}
   }

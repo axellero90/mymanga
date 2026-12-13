@@ -5,6 +5,16 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.5.2', date: '2026-12-13', title: 'Codice per volume',
+    groups: [
+      ['Copertine', [
+        'Ogni volume può ricordare il suo codice a barre (ISBN), anche se non ce l\'hai ancora: «Copertine» e «Cerca copertina» lo usano per trovare la copertina giusta.',
+        'Io sono One Piece – Oscar Ink: il volume 1 trova la copertina da solo.',
+        'Quando scansioni un volume, il codice resta collegato a quel volume.',
+      ]],
+    ],
+  },
+  {
     version: '1.5.1', date: '2026-12-13', title: 'Io sono One Piece',
     groups: [
       ['One Piece', [
@@ -162,7 +172,7 @@ const prog = (e) => { const ns = nums(e); return { tot: ns.length, own: ns.filte
 const pct = (p) => (p.tot ? Math.round((p.own / p.tot) * 100) : 0);
 const label = (e, n) => { const it = itemOf(e, n); return it ? (it.vol ? `Vol. ${it.vol} · ${it.t || 'Variant'}` : String(it.t || 'Senza titolo')) : 'Vol. ' + n; };
 const coverOf = (e, n) => { const c = S.cover[e.id + '_' + n]; return c ? `/api/cover/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.updated_at)}` : ''; };
-const isbnOf = (e, n) => itemOf(e, n)?.isbn || at(e, n).map((c) => c.isbn).find(Boolean) || '';
+const isbnOf = (e, n) => itemOf(e, n)?.isbn || e.isbns?.[n] || at(e, n).map((c) => c.isbn).find(Boolean) || '';
 
 async function load() {
   const d = await api('GET', '/api/all');
@@ -516,6 +526,7 @@ function drawVol() {
   index();
   const n = UI.sh.n, it = itemOf(e, n), cv = coverOf(e, n);
   let h = `<div class="ver"><div class="ph2"><span class="${has(e, n) ? '' : 'off'}">${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">In grigio finché non ce l'hai, a colori quando la segni come posseduta.</p></div>`;
+  if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
   if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div></div>`;
   for (const v of versions(e, n)) {
     const c = S.copie[cid(e.id, n, v)] || {};
@@ -727,11 +738,11 @@ async function handleIsbn(raw) {
   if (code.length < 8) { note('Codice non valido'); return; }
   index();
   for (const e of Object.values(S.ed)) {
-    const n = (e.items || []).find((i) => i.isbn === code)?.n ?? Object.values(S.copie).find((c) => c.ed === e.id && c.isbn === code)?.n;
+    const n = (e.items || []).find((i) => i.isbn === code)?.n ?? Object.entries(e.isbns || {}).find(([, v]) => v === code)?.[0] ?? Object.values(S.copie).find((c) => c.ed === e.id && c.isbn === code)?.n;
     if (n) {
       UI.tab = 'libreria'; UI.op = e.opera; UI.ed = e.id;
       if (location.hash !== '#libreria') history.replaceState(null, '', '#libreria');
-      render(); UI.sh = { k: 'vol', n }; drawVol();
+      render(); UI.sh = { k: 'vol', n: +n }; drawVol();
       note(has(e, +n) ? 'Questo volume ce l\'hai già.' : 'Questo volume è nella libreria ma non è segnato come posseduto.');
       return;
     }
@@ -781,7 +792,7 @@ async function saveAdd(d) {
   } else {
     n = Math.round(+d.n);
     if (!(n >= 1)) { note('Numero non valido'); return; }
-    if (n > (+e.usciti || 0)) put('edizioni', e.id, { ...e, usciti: n });
+    put('edizioni', e.id, { ...e, usciti: Math.max(n, +e.usciti || 0), isbns: { ...(e.isbns || {}), [n]: info.isbn } });
   }
   await setCopy(S.ed[e.id], n, 'Regolare', { own: !!d.own, wish: !d.own, isbn: info.isbn });
   closeSheet();
@@ -917,7 +928,7 @@ document.addEventListener('click', async (ev) => {
     case 'pick': {
       const n = UI.sh.n, id = e.id + '_' + n;
       b.disabled = true; note('Salvo la copertina…');
-      try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/fetch`, { url: b.dataset.u }); S.cover[id] = r.cover; note(''); render(); UI.sh = { k: 'vol', n }; drawVol(); }
+      try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/fetch`, { url: b.dataset.u }); S.cover[id] = r.cover; note(''); render(); UI.sh = { k: 'vol', n: +n }; drawVol(); }
       catch (err) { b.disabled = false; note(err.message); }
       break;
     }
@@ -1005,6 +1016,12 @@ document.addEventListener('change', async (ev) => {
     note('Salvo la copertina…');
     try { const d = await shrink(cut); const r = await api('PUT', `/api/cover/${encodeURIComponent(id)}`, { data: d }); S.cover[id] = r.cover; note(''); render(); drawVol(); }
     catch (err) { note(err?.message || 'Non riesco a leggere questa immagine.'); }
+    return;
+  }
+  if (t.dataset.isbnvol) {
+    const v = t.value.replace(/[^0-9Xx]/g, '').toUpperCase(), isb = { ...(e.isbns || {}) };
+    if (v) isb[n] = v; else delete isb[n];
+    put('edizioni', e.id, { ...e, isbns: isb });
     return;
   }
   if (t.dataset.i) {
