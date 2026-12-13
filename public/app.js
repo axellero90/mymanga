@@ -5,6 +5,17 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.7', date: '2026-12-13', title: 'Tutto One Piece',
+    groups: [
+      ['One Piece (in grigio, da segnare)', [
+        'Color Book: One Piece Color Walk 1 e 2.',
+        'Spin-off: One Piece Party 1–7, Chopperman 1–5, Chopperman alla riscossa, One Piece Episode A 1–2, One Piece Campus 1–6.',
+        'Volumi speciali: One Piece Doors! 1–3 e il libro da colorare ufficiale.',
+        'Nuova sezione Romanzi: L\'arma finale di Gunjack, Avventure a Rogue Town, Gold, Novel A 1–2, Novel Law, Stampede, Film Red, Novel Heroines 1.',
+      ]],
+    ],
+  },
+  {
     version: '1.6.4', date: '2026-12-13', title: 'One Piece Wanted!',
     groups: [
       ['One Piece', [
