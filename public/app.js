@@ -5,6 +5,16 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.6', date: '2026-12-13', title: 'Volumi raggruppati',
+    groups: [
+      ['Edizioni speciali', [
+        'Nelle edizioni a elenco (speciali, spin-off, film…) i volumi con lo stesso titolo e numeri diversi diventano una sola copertina con scritto quanti sono (es. «2 VOL»).',
+        'Toccandola si apre la scheda con tutti i volumi del gruppo: da lì li apri o li segni come tuoi.',
+        'In vista lista si vedono ancora tutti uno per uno.',
+      ]],
+    ],
+  },
+  {
     version: '1.5.3', date: '2026-12-13', title: 'Copertine Oscar Ink',
     groups: [
       ['Io sono One Piece', [
@@ -314,6 +324,7 @@ function vEd() {
   if (canVar(e) && !ns.length) h += `<p class="empty">Ancora nessuna variant: premi «Aggiorna da AnimeClick» e l'app cerca tutte quelle uscite per ${esc(o.nome)}.</p>`;
   else if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
   else if (isVar(e)) h += `<div class="grid">${varGroups(e).map(([vol, list]) => varTile(e, vol, list)).join('')}</div>`;
+  else if (it && UI.lay !== 'list') h += `<div class="grid">${itemGroups(e).map((g) => (g.list.length > 1 ? grpTile(e, g) : tile(e, +g.list[0].n))).join('')}</div>`;
   else h += UI.lay === 'list' ? `<div class="list">${ns.map((n) => row(e, n)).join('')}</div>` : `<div class="grid">${ns.map((n) => tile(e, n)).join('')}</div>`;
   return h + '</div>';
 }
@@ -366,13 +377,45 @@ function varTile(e, vol, list) {
   const first = list.find((i) => has(e, +i.n) && coverOf(e, +i.n)) || list.find((i) => coverOf(e, +i.n)) || list[0];
   return `<button class="cv${owned ? '' : ' off'}" data-a="varvol" data-id="${esc(e.id)}" data-n="${+first.n}" data-vol="${vol}" aria-label="Volume ${vol}, ${list.length} variant">${coverHtml(e, +first.n, list.length > 1 ? list.length + ' VAR' : '')}<span class="num">${vol ? 'Vol. ' + vol : 'Altro'}${owned ? ` · ${owned}/${list.length}` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
 }
-function drawVarVol(vol) {
+// Gruppi nelle edizioni a elenco: stesso titolo senza il numero finale (es. «Gold: Il Film - Anime Comics 1» e «… 2»)
+const baseTitle = (t) => String(t || '').replace(/[\s.,:–-]*(?:vol(?:ume)?\.?|n\.|nr\.?|#)?\s*\d{1,4}\s*$/i, '').trim() || String(t || '');
+function itemGroups(e) {
+  const g = new Map();
+  for (const i of e.items || []) { const k = nrm(baseTitle(i.t)) || 'n' + i.n; if (!g.has(k)) g.set(k, { key: k, title: baseTitle(i.t), list: [] }); g.get(k).list.push(i); }
+  return [...g.values()];
+}
+function grpTile(e, g) {
+  const list = g.list, owned = list.filter((i) => has(e, +i.n)).length, w = !owned && list.some((i) => wants(e, +i.n));
+  const first = list.find((i) => has(e, +i.n) && coverOf(e, +i.n)) || list.find((i) => coverOf(e, +i.n)) || list[0];
+  return `<button class="cv${owned ? '' : ' off'}" data-a="grp" data-id="${esc(e.id)}" data-n="${+first.n}" data-key="${esc(g.key)}" aria-label="${esc(g.title)}, ${list.length} volumi">${coverHtml(e, +first.n, list.length + ' VOL')}<span class="num">${esc(g.title)}${owned ? ` · ${owned}/${list.length}` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
+}
+// Scheda con più elementi (le variant di un volume, o i volumi di un gruppo)
+function drawItemList(title, list, back, what = 'volume') {
   const e = S.ed[UI.ed];
   if (!e) return;
   index();
-  UI.sh = { k: 'varvol', vol };
+  UI.sh = { k: 'list', back };
+  openSheet(title, `<div class="list">${list.map((i) => { const n = +i.n, own = has(e, n), w = wants(e, n); return `<div class="lr ${own ? 'on' : 'off'}"><button data-a="varopen" data-n="${n}" style="display:flex;gap:12px;align-items:center;flex:1;text-align:left">${coverHtml(e, n)}<span class="lt"><b>${esc(i.t || 'Variant')}</b><span class="mut">${own ? 'Ce l\'hai' : w ? 'Nella wishlist' : 'Non ce l\'hai'}</span></span></button><button class="ck" data-a="vartog" data-n="${n}" aria-label="Ce l'ho">${own ? ICON.check : ''}</button></div>`; }).join('')}</div><p class="small" style="margin-top:12px">Tocca un ${what} per prezzo, data, foto e wishlist; tocca il cerchio per segnarlo come tuo.</p>`);
+}
+function drawVarVol(vol) {
+  const e = S.ed[UI.ed];
+  if (!e) return;
   const list = (e.items || []).filter((i) => (Number(i.vol) || 0) === vol);
-  openSheet(`Volume ${vol} · ${list.length} variant`, `<div class="list">${list.map((i) => { const n = +i.n, own = has(e, n), w = wants(e, n); return `<div class="lr ${own ? 'on' : 'off'}"><button data-a="varopen" data-n="${n}" style="display:flex;gap:12px;align-items:center;flex:1;text-align:left">${coverHtml(e, n)}<span class="lt"><b>${esc(i.t || 'Variant')}</b><span class="mut">${own ? 'Ce l\'hai' : w ? 'Nella wishlist' : 'Non ce l\'hai'}</span></span></button><button class="ck" data-a="vartog" data-n="${n}" aria-label="Ce l'ho">${own ? ICON.check : ''}</button></div>`; }).join('')}</div><p class="small" style="margin-top:12px">Tocca una variant per prezzo, data, foto e wishlist; tocca il cerchio per segnarla come tua. Tieni premuto sulla griglia per vedere la copertina grande.</p>`);
+  drawItemList(`Volume ${vol} · ${list.length} variant`, list, { k: 'varvol', vol }, 'elemento');
+}
+function drawGroup(key) {
+  const e = S.ed[UI.ed];
+  if (!e) return;
+  const g = itemGroups(e).find((x) => x.key === key);
+  if (!g) { closeSheet(); return; }
+  drawItemList(`${g.title} · ${g.list.length} volumi`, g.list, { k: 'grp', key });
+}
+// torna alla scheda di partenza se ha ancora elementi
+function reopenBack(b) {
+  const e = S.ed[UI.ed];
+  if (!b || !e) return;
+  if (b.k === 'varvol' && (e.items || []).some((i) => (Number(i.vol) || 0) === b.vol)) drawVarVol(b.vol);
+  if (b.k === 'grp' && itemGroups(e).some((x) => x.key === b.key && x.list.length)) drawGroup(b.key);
 }
 async function varSync() {
   const e = S.ed[UI.ed], o = S.opere[e.opera] || {};
@@ -548,7 +591,7 @@ function drawVol() {
     const others = eds(e.opera).filter((x) => x.id !== e.id && isItems(x));
     h += `<div class="ver fm"><label>Categoria (sposta in un'altra edizione)<select id="mvTo"><option value="">Lascia in «${esc(e.nome)}»</option>${others.map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}<option value="__new">Nuova edizione speciale…</option></select></label><label id="mvNewL" hidden>Nome della nuova edizione<input id="mvNew" placeholder="Es. Film e anime comics"></label><button class="btn" data-a="move">Sposta</button>${isVar(e) && it.acId ? '<button class="btn danger" data-a="exclude">Non è una variant: togli</button>' : ''}</div>`;
   }
-  if (UI.sh.backVol != null) h = `<p><button class="btn" data-a="backvar">‹ Tutte le variant del volume ${esc(UI.sh.backVol)}</button></p>` + h;
+  if (UI.sh.backList) h = `<p><button class="btn" data-a="backvar">‹ ${UI.sh.backList.k === 'varvol' ? 'Tutte le variant del volume ' + esc(UI.sh.backList.vol) : 'Tutti i volumi del gruppo'}</button></p>` + h;
   if (it) h += `<button class="btn danger" data-a="delitem">${UI.del ? 'Tocca di nuovo per eliminare' : "Elimina dall'elenco"}</button>`;
   openSheet(e.nome + ' · ' + label(e, n), h);
 }
@@ -966,9 +1009,10 @@ document.addEventListener('click', async (ev) => {
     case 'news': showNews(); break;
     case 'varsync': varSync(); break;
     case 'varvol': drawVarVol(+b.dataset.vol); break;
-    case 'varopen': UI.sh = { k: 'vol', n: +b.dataset.n, backVol: UI.sh?.vol }; UI.del = false; drawVol(); break;
-    case 'vartog': { const n = +b.dataset.n, c = S.copie[cid(e.id, n, 'Regolare')]; await setCopy(e, n, 'Regolare', { own: !(c && c.own) }); drawVarVol(UI.sh.vol); break; }
-    case 'backvar': drawVarVol(UI.sh.backVol); break;
+    case 'grp': drawGroup(b.dataset.key); break;
+    case 'varopen': UI.sh = { k: 'vol', n: +b.dataset.n, backList: UI.sh?.back }; UI.del = false; drawVol(); break;
+    case 'vartog': { const n = +b.dataset.n, c = S.copie[cid(e.id, n, 'Regolare')], back = UI.sh.back; await setCopy(e, n, 'Regolare', { own: !(c && c.own) }); reopenBack(back); break; }
+    case 'backvar': reopenBack(UI.sh.backList); break;
     case 'move': {
       const n = UI.sh.n, sel = $('#mvTo').value;
       if (!sel) { note('Scegli dove spostarlo'); break; }
@@ -980,14 +1024,14 @@ document.addEventListener('click', async (ev) => {
         await put('edizioni', id, { opera: e.opera, nome, tipo: 'speciale', editore: '', lingua: e.lingua || 'Italiano', items: [], ordine: eds(e.opera).length + 1 });
         to = S.ed[id];
       }
-      const back = UI.sh.backVol;
+      const back = UI.sh.backList;
       closeSheet();
       await moveItem(e, n, to);
       note(`Spostato in «${to.nome}»`);
-      if (back != null && (S.ed[e.id].items || []).some((i) => (Number(i.vol) || 0) === back)) drawVarVol(back);
+      reopenBack(back);
       break;
     }
-    case 'exclude': { const back = UI.sh.backVol, n = UI.sh.n; closeSheet(); await excludeItem(e, n); note('Tolto dalle variant: non verrà più aggiunto'); if (back != null && (S.ed[e.id].items || []).some((i) => (Number(i.vol) || 0) === back)) drawVarVol(back); break; }
+    case 'exclude': { const back = UI.sh.backList, n = UI.sh.n; closeSheet(); await excludeItem(e, n); note('Tolto dalle variant: non verrà più aggiunto'); reopenBack(back); break; }
     case 'account': showAccount(); break;
     case 'logout': try { await api('POST', '/api/logout'); } catch {} location.hash = ''; showAuth(false); break;
   }
