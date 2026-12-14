@@ -5,6 +5,17 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.12', date: '2026-12-14', title: 'Lettura: date dei capitoli e nuova grafica',
+    groups: [
+      ['Lettura', [
+        'Il riquadro Lettura è stato ridisegnato: capitolo grande, quanti ne hai da leggere in evidenza (o «in pari»), e due schede con l\'ultimo uscito e il prossimo.',
+        'Ultimo capitolo uscito con la data («lun 8 dic · 6 giorni fa») e, per le serie su MANGA Plus, quando esce il prossimo, con giorno, ora e quanti giorni mancano.',
+        'L\'app collega da sola la serie a MANGA Plus se la trova lì (per esempio One Piece). Se non la vuoi, svuota il campo in «Ho letto fino a…».',
+        'Per le serie che non sono su MANGA Plus la data dell\'ultimo capitolo arriva da MangaUpdates.',
+      ]],
+    ],
+  },
+  {
     version: '1.11.4', date: '2026-12-14', title: 'Swipe per tornare indietro',
     groups: [['Navigazione', ['Trascina il dito dal bordo sinistro dello schermo verso destra per tornare indietro (dall\'edizione alla serie, dalla serie alla libreria), come nelle app dell\'iPhone.']]],
   },
@@ -582,25 +593,41 @@ const SCROLL = {};
 const viewKey = () => UI.tab + ':' + (UI.ed || '') + ':' + (UI.op || '');
 function saveScroll() { SCROLL[viewKey()] = lockY ?? scrollY; }
 function restoreScroll() { const y = SCROLL[viewKey()] || 0; scrollTo(0, y); requestAnimationFrame(() => scrollTo(0, y)); }
+// date dei capitoli: "lun 8 dic" e "tra 3 giorni" / "6 giorni fa"
+function relDay(iso) {
+  const d = new Date(iso), a = new Date(); a.setHours(0, 0, 0, 0);
+  const b = new Date(d); b.setHours(0, 0, 0, 0);
+  const k = Math.round((b - a) / 864e5);
+  return k === 0 ? 'oggi' : k === 1 ? 'domani' : k === -1 ? 'ieri' : k > 1 ? `tra ${k} giorni` : `${-k} giorni fa`;
+}
+const dayFmt = (iso, time) => new Date(iso).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) });
+const BOOK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>';
 function readCard(o) {
   if (!eds(o.id).some((e) => SHARED.includes(e.tipo) && e.lett !== false) && !o.capvol && !o.read) return '';
   const p = readPos(o), cv = o.capvol || {}, last = lastVolCap(o), nv = Object.keys(cv).length;
-  const lines = [];
+  const at = p.cap || cv[p.vol]?.[1] || 0, due = o.capUltimo ? o.capUltimo - at : null;
+  let sub = '';
   if (p.cap && nv) {
     const inV = Object.entries(cv).find(([, x]) => p.cap >= x[0] && p.cap < x[1]);
-    if (inV) lines.push(`A metà del vol. ${inV[0]} (cap. ${inV[1][0]}–${inV[1][1]})`);
-    else if (p.cap > last) lines.push(`${p.cap - last} ${p.cap - last === 1 ? 'capitolo' : 'capitoli'} oltre l'ultimo volume (${Math.max(...Object.keys(cv).map(Number))})`);
-  }
-  if (p.vol) lines.push(`Volumi letti: fino al ${p.vol}`);
-  if (o.capUltimo) {
-    const d = o.capUltimo - (p.cap || cv[p.vol]?.[1] || 0);
-    lines.push(`Ultimo uscito: cap. ${o.capUltimo} · ${d > 0 ? `<b>${d} da leggere</b>` : 'sei in pari'}`);
-  }
-  if (!nv) lines.push('Capitoli dei volumi non ancora trovati: puoi indicare la pagina Wikipedia in «Ho letto fino a…».');
-  const big = p.cap ? `Cap. <b>${p.cap}</b>` : p.vol ? `Vol. <b>${p.vol}</b>` : '<span class="mut">Non hai ancora segnato niente</span>';
+    if (inV) sub = `A metà del volume ${inV[0]} · cap. ${inV[1][0]}–${inV[1][1]}`;
+    else if (p.cap > last) sub = `Volume ${Math.max(...Object.keys(cv).map(Number))} letto · ${p.cap - last} ${p.cap - last === 1 ? 'capitolo' : 'capitoli'} oltre`;
+    else if (p.vol) sub = `Letto fino al volume ${p.vol}`;
+  } else if (p.vol) sub = `Letto fino al volume ${p.vol}`;
+  const main = p.cap ? `<span class="rc-k">Sei al capitolo</span><b class="rc-big">${p.cap}</b>` : p.vol ? `<span class="rc-k">Sei al volume</span><b class="rc-big">${p.vol}</b>` : `<span class="rc-k">Non hai ancora segnato niente</span><b class="rc-big rc-0">—</b>`;
+  const badge = due == null || !at ? '' : due > 0 ? `<div class="rc-badge due"><b>${due}</b><span>da leggere</span></div>` : `<div class="rc-badge ok">${ICON.check}<span>in pari</span></div>`;
+  const cells = [];
+  if (o.capUltimo) cells.push(`<div class="rc-cell"><span class="rc-k">Ultimo uscito</span><b>Cap. ${o.capUltimo}</b>${o.capData ? `<span class="rc-rel">${relDay(o.capData)}</span><span>${esc(dayFmt(o.capData))}</span>` : `<span>${esc(o.capFonte || '')}</span>`}</div>`);
+  if (o.capNext) cells.push(`<div class="rc-cell nx"><span class="rc-k">Prossimo</span><b>Cap. ${(o.capUltimo || 0) + 1}</b><span class="rc-rel">${relDay(o.capNext)}</span><span>${esc(dayFmt(o.capNext, true))}</span></div>`);
   const mp = mpUrl(o);
-  return `<div class="readc"><div class="rh"><span>Lettura</span>${o.capFonte ? `<span class="small">${esc(o.capFonte)}</span>` : ''}</div><div class="rbig">${big}</div>${lines.map((l) => `<p class="small">${l}</p>`).join('')}
-  <div class="acts"><button class="btn pri" data-a="cap1">+1 capitolo</button>${mp ? `<a class="btn" href="${esc(mp)}" target="_blank" rel="noopener" data-a="mpread">Leggi su MANGA Plus</a>` : ''}<button class="btn" data-a="readset">Ho letto fino a…</button>${p.cap ? '<button class="btn" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div></div>`;
+  const src = [nv ? 'Wikipedia' : '', o.capFonte && o.capFonte !== 'Wikipedia' ? o.capFonte : ''].filter(Boolean).join(' · ');
+  return `<section class="rc">
+  <div class="rc-h"><span class="rc-t">${BOOK}Lettura</span>${src ? `<span class="rc-src">${esc(src)}</span>` : ''}</div>
+  <div class="rc-m"><div class="rc-n">${main}${sub ? `<span class="rc-s">${esc(sub)}</span>` : ''}</div>${badge}</div>
+  ${cells.length ? `<div class="rc-tl${cells.length === 1 ? ' one' : ''}">${cells.join('')}</div>` : ''}
+  ${nv ? '' : '<p class="rc-note">Capitoli dei volumi non trovati: indica la pagina Wikipedia in «Ho letto fino a…».</p>'}
+  <div class="rc-a"><button class="btn pri" data-a="cap1">+1 capitolo</button>${mp ? `<a class="btn rc-mp" href="${esc(mp)}" target="_blank" rel="noopener" data-a="mpread">MANGA Plus</a>` : ''}${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>
+  <button class="rc-l" data-a="readset">Ho letto fino a…<span>${ICON.chev}</span></button>
+</section>`;
 }
 function readForm(o) {
   const p = readPos(o), cv = o.capvol || {};
@@ -619,7 +646,7 @@ function readForm(o) {
 async function syncRead(id, extra, loud) {
   const o = S.opere[id];
   if (!o) return;
-  if (!loud && !extra && o.capVer === 2 && o.capAgg && Date.now() - Date.parse(o.capAgg.replace(' ', 'T') + 'Z') < 12 * 3600e3) return;
+  if (!loud && !extra && o.capVer === 3 && o.capAgg && Date.now() - Date.parse(o.capAgg.replace(' ', 'T') + 'Z') < 12 * 3600e3) return;
   try {
     await (pend['opere/' + id] || Promise.resolve());
     const r = await api('POST', `/api/read/${encodeURIComponent(id)}/sync`, extra || {});

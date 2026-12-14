@@ -96,7 +96,9 @@ export async function mockFetch(input, init = {}) {
     return js({ results: [] });
   }
   if (h === 'api.mangaupdates.com' && p === '/v1/series/222') return js({ series_id: 222, title: 'Sousou no Frieren', latest_chapter: 31, url: 'https://www.mangaupdates.com/series/x' });
-  if (h === 'jumpg-webapi.tokyo-cdn.com' && url.searchParams.get('title_id') === '100020') return js({ success: { titleDetailView: { chapterListGroup: [{ firstChapterList: [{ name: '#001' }], lastChapterList: [{ name: '#1168' }, { name: '#1170' }] }] } } });
+  if (h === 'jumpg-webapi.tokyo-cdn.com' && url.searchParams.get('title_id') === '100020') return js({ success: { titleDetailView: { title: { titleId: 100020, name: 'One Piece' }, nextTimeStamp: 4102444800, chapterListGroup: [{ firstChapterList: [{ name: '#001', startTimeStamp: 1546300800 }], lastChapterList: [{ name: '#1168', startTimeStamp: 1764000000 }, { name: '#1170', subTitle: 'Capitolo', startTimeStamp: 1765000000 }] }] } } });
+  if (h === 'jumpg-webapi.tokyo-cdn.com' && p === '/api/title_list/allV2') return js({ success: { allTitlesViewV2: { AllTitlesGroup: [{ theTitle: 'One Piece', titles: [{ titleId: 100020, name: 'One Piece', language: 'ENGLISH' }, { titleId: 100021, name: 'One Piece', language: 'SPANISH' }] }, { theTitle: 'One-Punch Man', titles: [{ titleId: 100009, name: 'One-Punch Man' }] }] } } });
+  if (h === 'api.mangaupdates.com' && p === '/v1/releases/search') return js({ results: [{ record: { chapter: '30', release_date: '2026-11-24' } }, { record: { chapter: '31', release_date: '2026-12-01' } }] });
   if (h === 'www.animeclick.it' && p === '/cerca') return /frieren/i.test(url.searchParams.get('name') || '') ? html(FR_SEARCH) : html('<html><p>Nessun risultato</p></html>');
   if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren') return html(FR_INFO);
   if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren/edizioni') return html(FR_ED);

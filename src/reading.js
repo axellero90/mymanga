@@ -17,7 +17,7 @@ const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-
 // ---------- Wikipedia: pagine "List of … chapters" ----------
 const WIKI = 'https://en.wikipedia.org/w/api.php';
 // cambia quando cambia il modo di leggere le fonti: l'app riaggiorna subito le serie
-export const CAP_VER = 2;
+export const CAP_VER = 3;
 
 // Dall'HTML della pagina: per ogni volume (riga con id="volN") le liste numerate dei capitoli.
 // Il numero di un capitolo è il "start" della lista (o il "value" della voce) più la posizione.
@@ -110,19 +110,68 @@ async function muLatest(ctx, op, names) {
   return { id, latest: c > 0 ? c : null, url: s?.url || '' };
 }
 
-// ---------- MANGA Plus (solo se la serie è collegata a mano) ----------
+// ---------- MANGA Plus: ultimo capitolo con la data e quando esce il prossimo ----------
 export const mpId = (u) => /mangaplus\.shueisha\.co\.jp\/titles\/(\d{1,8})/.exec(String(u || ''))?.[1] || (/^\d{1,8}$/.test(String(u || '')) ? String(u) : null);
-async function mpLatest(ctx, link) {
+const MPAPI = 'https://jumpg-webapi.tokyo-cdn.com/api';
+async function mpText(ctx, path) {
+  try {
+    const r = await doFetch(ctx)(`${MPAPI}/${path}${path.includes('?') ? '&' : '?'}format=json`, { headers: { accept: 'application/json', ...UA } });
+    return r.ok ? await r.text() : null;
+  } catch { return null; }
+}
+// dalla scheda del titolo: capitoli ("#1201", con data di uscita) e data del prossimo
+export function parseMpTitle(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { return null; }
+  let latest = 0, at = null, next = null;
+  const walk = (x) => {
+    if (!x || typeof x !== 'object') return;
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    const m = typeof x.name === 'string' && /^#?0*(\d{1,5})$/.exec(x.name.trim());
+    if (m && +m[1] >= latest) { latest = +m[1]; at = +x.startTimeStamp || at; }
+    for (const [k, v] of Object.entries(x)) {
+      if (/^next\w*timestamp$/i.test(k) && +v > 1e9) next = Math.max(next || 0, +v);
+      else walk(v);
+    }
+  };
+  walk(j);
+  return latest ? { latest, at: at ? new Date(at * 1000).toISOString() : null, next: next ? new Date(next * 1000).toISOString() : null } : null;
+}
+async function mpInfo(ctx, link) {
   const id = mpId(link);
   if (!id) return null;
-  try {
-    const r = await doFetch(ctx)(`https://jumpg-webapi.tokyo-cdn.com/api/title_detailV3?title_id=${id}&format=json`, { headers: { accept: 'application/json', ...UA } });
-    if (!r.ok) return null;
-    const text = await r.text();
-    let max = 0;
-    for (const m of text.matchAll(/"name"\s*:\s*"#?0*(\d{1,5})"/g)) max = Math.max(max, +m[1]);
-    return max || null;
-  } catch { return null; }
+  const t = await mpText(ctx, `title_detailV3?title_id=${id}`);
+  return t ? parseMpTitle(t) : null;
+}
+// cerca la serie nell'elenco dei titoli di MANGA Plus (versione inglese)
+export function findMpTitle(text, names) {
+  let j;
+  try { j = JSON.parse(text); } catch { return null; }
+  const qs = names.map(norm).filter(Boolean);
+  let hit = null;
+  const walk = (x, group) => {
+    if (!x || typeof x !== 'object' || hit) return;
+    if (Array.isArray(x)) { x.forEach((y) => walk(y, group)); return; }
+    const g = typeof x.theTitle === 'string' ? x.theTitle : group;
+    if (x.titleId && typeof x.name === 'string') {
+      const lang = String(x.language ?? 'ENGLISH').toUpperCase();
+      if ((lang === 'ENGLISH' || lang === '0') && (qs.includes(norm(x.name)) || (g && qs.includes(norm(g))))) { hit = String(x.titleId); return; }
+    }
+    for (const v of Object.values(x)) walk(v, g);
+  };
+  walk(j, null);
+  return hit;
+}
+
+// data dell'ultima uscita su MangaUpdates (per le serie che non sono su MANGA Plus)
+async function muLastDate(ctx, id, latest) {
+  const r = await getJson(ctx, `${MU}/releases/search`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ search: String(id), search_type: 'series', perpage: 10 }) });
+  let best = null;
+  for (const x of r?.results || []) {
+    const rec = x.record || x, c = Math.max(0, ...String(rec.chapter || '').split(/[^\d]+/).map(Number).filter(Boolean));
+    if (c && rec.release_date && (!best || c > best.c)) best = { c, d: rec.release_date };
+  }
+  return best && (!latest || best.c >= latest) ? new Date(best.d).toISOString() : null;
 }
 
 // ---------- aggiornamento della serie ----------
@@ -145,8 +194,18 @@ export async function sync(ctx) {
   } else titles = await wikiTitles(ctx, names);
   const w = titles.length ? await wikiChapters(ctx, titles) : { vols: {}, extra: 0, used: [] };
 
-  const mp = typeof body.mp === 'string' ? body.mp.trim() : op.mp || '';
-  const [mu, mpl] = await Promise.all([muLatest(ctx, op, names), mpLatest(ctx, mp)]);
+  let mp = typeof body.mp === 'string' ? body.mp.trim() : op.mp || '';
+  const mpNo = typeof body.mp === 'string' ? !mp : !!op.mpNo;
+  // non collegata a MANGA Plus: la cerco tra i loro titoli (al massimo una volta a settimana)
+  let mpCheck = op.mpCheck || null;
+  if (!mpId(mp) && !mpNo && (!mpCheck || Date.now() - Date.parse(mpCheck) > 7 * 86400e3)) {
+    const list = await mpText(ctx, 'title_list/allV2');
+    const found = list ? findMpTitle(list, names) : null;
+    if (found) mp = `https://mangaplus.shueisha.co.jp/titles/${found}`;
+    mpCheck = new Date().toISOString().slice(0, 10);
+  }
+  const [mu, mpi] = await Promise.all([muLatest(ctx, op, names), mpInfo(ctx, mp)]);
+  const mpl = mpi?.latest || null;
 
   const lastVolCap = Math.max(0, ...Object.values(w.vols).map((r) => r[1]));
   const cands = [mu?.latest && { n: mu.latest, f: 'MangaUpdates' }, mpl && { n: mpl, f: 'MANGA Plus' }, w.extra && { n: w.extra, f: 'Wikipedia' }, lastVolCap && { n: lastVolCap, f: 'Wikipedia' }].filter(Boolean);
@@ -157,8 +216,14 @@ export async function sync(ctx) {
   if (Object.keys(w.vols).length) patch.capvol = w.vols;
   if (mu) patch.mu = { id: mu.id };
   patch.capUltimo = best ? best.n : null; patch.capFonte = best ? best.f : null;
+  patch.mpNo = mpNo || null; patch.mpCheck = mpCheck;
+  // date: dell'ultimo capitolo (MANGA Plus, se no MangaUpdates) e del prossimo (solo MANGA Plus)
+  let data = mpi && best && mpi.latest >= best.n ? mpi.at : null;
+  if (!data && mu?.id && best) data = await muLastDate(ctx, mu.id, best.n).catch(() => null);
+  patch.capData = data || null;
+  patch.capNext = mpi?.next && Date.parse(mpi.next) > Date.now() - 6 * 3600e3 ? mpi.next : null;
   patch.capVer = CAP_VER;
   await ctx.db.prepare("UPDATE opere SET data = json_patch(data, ?), updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(patch), id).run();
   const now = JSON.parse(await ctx.db.prepare('SELECT data FROM opere WHERE id = ?').bind(id).first('data'));
-  return json({ opera: { ...now, id }, volumi: Object.keys(w.vols).length, pagine: w.used, ultimo: best, mu: !!mu?.latest, mp: mpl });
+  return json({ opera: { ...now, id }, volumi: Object.keys(w.vols).length, pagine: w.used, ultimo: best, mu: !!mu?.latest, mp: mpl, data: patch.capData, prossimo: patch.capNext });
 }

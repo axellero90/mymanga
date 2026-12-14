@@ -246,11 +246,16 @@ await step('lettura: capitoli per volume da Wikipedia, ultimo capitolo da MangaU
   assert.equal(r.opera.capUltimo, 31, 'MangaUpdates (31) supera Wikipedia (29)');
   assert.equal(r.opera.capFonte, 'MangaUpdates');
   assert.equal(r.opera.mu.id, '222', 'la serie, non l\'anthology né il romanzo');
+  assert.equal(r.opera.capData, '2026-12-01T00:00:00.000Z', 'data dell\'ultimo capitolo da MangaUpdates');
+  assert.ok(r.opera.capNext == null);
+  assert.ok(!r.opera.mp, 'Frieren non è su MANGA Plus');
   // il segnalibro scritto dall'app non viene toccato
   ok(await me('PUT', '/api/doc/opere/fr-1', { ...r.opera, read: { cap: 20, vol: 2 } }));
   r = ok(await me('POST', '/api/read/fr-1/sync', { mp: 'https://mangaplus.shueisha.co.jp/titles/100020' }));
   assert.equal(r.opera.capUltimo, 1170);
   assert.equal(r.opera.capFonte, 'MANGA Plus');
+  assert.equal(r.opera.capData, new Date(1765000000 * 1000).toISOString(), 'data del capitolo da MANGA Plus');
+  assert.equal(r.opera.capNext, '2100-01-01T00:00:00.000Z', 'prossimo capitolo da MANGA Plus');
   assert.deepEqual(r.opera.read, { cap: 20, vol: 2 });
   // l'app manda la scheda senza i dati della lettura: restano
   ok(await me('PUT', '/api/doc/opere/fr-1', { nome: 'Frieren', read: { cap: 21, vol: null }, mp: r.opera.mp }));
@@ -262,7 +267,14 @@ await step('lettura: capitoli per volume da Wikipedia, ultimo capitolo da MangaU
   ok(await me('PUT', '/api/doc/opere/op-x', { nome: 'One Piece' }));
   r = ok(await me('POST', '/api/read/op-x/sync', {}));
   assert.deepEqual(r.opera.capvol, { 1: [1, 8], 2: [9, 17], 3: [18, 20] });
+  assert.equal(r.opera.mp, 'https://mangaplus.shueisha.co.jp/titles/100020', 'trovata da sola su MANGA Plus (versione inglese)');
+  assert.equal(r.opera.capUltimo, 1170);
+  // tolta a mano: non la ricollega
+  r = ok(await me('POST', '/api/read/op-x/sync', { mp: '' }));
+  assert.equal(r.opera.mp, '');
   assert.equal(r.opera.capUltimo, 20);
+  r = ok(await me('POST', '/api/read/op-x/sync', {}));
+  assert.equal(r.opera.mp, '');
   // pagina scelta a mano
   ok(await me('PUT', '/api/doc/opere/zz', { nome: 'Titolo sconosciuto' }));
   r = ok(await me('POST', '/api/read/zz/sync', {}));
