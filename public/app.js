@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.9.5', date: '2026-12-14', title: 'Torni dove eri',
+    groups: [['Correzioni', [
+      'Tornando indietro da un\'edizione o da una serie ritrovi la pagina nel punto in cui l\'avevi lasciata, invece di ripartire dall\'alto.',
+      'Nella scheda di un volume la copertina ha di nuovo la sua misura e la finestra non si sposta più di lato.',
+    ]]],
+  },
+  {
     version: '1.9.4', date: '2026-12-14', title: 'Copertine: grigie e a colori al posto giusto',
     groups: [['Correzioni', [
       'Nell\'elenco delle variant (e dei gruppi di volumi) le copertine che non hai sono in grigio, come nella griglia.',
@@ -476,6 +483,11 @@ function vHome() {
   <section class="wrap">${ops.length ? `<div class="ops">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="add" data-a="new-op">+ Nuova serie</button></section>`;
 }
 
+// punto della pagina di ogni vista (libreria, serie, edizione), per ritrovarlo tornando indietro
+const SCROLL = {};
+const viewKey = () => UI.tab + ':' + (UI.ed || '') + ':' + (UI.op || '');
+function saveScroll() { SCROLL[viewKey()] = lockY ?? scrollY; }
+function restoreScroll() { const y = SCROLL[viewKey()] || 0; scrollTo(0, y); requestAnimationFrame(() => scrollTo(0, y)); }
 function readCard(o) {
   if (!eds(o.id).some((e) => SHARED.includes(e.tipo) && e.lett !== false) && !o.capvol && !o.read) return '';
   const p = readPos(o), cv = o.capvol || {}, last = lastVolCap(o), nv = Object.keys(cv).length;
@@ -1242,10 +1254,10 @@ document.addEventListener('click', async (ev) => {
   const a = b.dataset.a, e = S.ed[UI.ed];
   switch (a) {
     case 'retry': boot(); break;
-    case 'op': UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); break;
-    case 'ed': UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
+    case 'op': saveScroll(); UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); break;
+    case 'ed': saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
     case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); if (b.dataset.n) { UI.sh = { k: 'vol', n: +b.dataset.n }; drawVol(); } break; }
-    case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); scrollTo(0, 0); break;
+    case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); restoreScroll(); break;
     case 'lay': UI.lay = b.dataset.v === 'list' ? 'list' : 'grid'; ls.set('lay', UI.lay); render(); break;
     case 'find': UI.find = !UI.find; if (!UI.find) UI.q = ''; $('#q').value = UI.q; render(); if (UI.find) $('#q').focus(); break;
     case 'rap': UI.rap = !UI.rap; render(); break;
