@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.18.1', date: '2026-12-14', title: 'Capitoli usciti e link italiano',
+    groups: [['Lettura', [
+      'Il pulsante 🇮🇹 Italiano di One Piece apre il capitolo giusto su onepiecepower.net.',
+      'Non puoi più segnare come letto un capitolo non ancora uscito: quando sei in pari, al posto del pulsante c\'è «In pari» con quando esce il prossimo. Vale anche per «Ho letto fino a…».',
+    ]]],
+  },
+  {
     version: '1.18', date: '2026-12-14', title: 'Leggi il prossimo capitolo',
     groups: [['Lettura', [
       'Nella scheda della serie c\'è «Da leggere · Capitolo 1201» con due pulsanti: 🇬🇧 Inglese su MANGA Plus (apre proprio quel capitolo) e 🇮🇹 Italiano su One Piece Power. Aprendolo il capitolo risulta letto; se non lo leggi tocca −1.',
@@ -560,8 +567,11 @@ function markVol(o, v, on) {
   if (on) return setRead(o, { vol: Math.max(+r.vol || 0, v), cap: cv[v] ? Math.max(p.cap, cv[v][1]) : p.cap });
   return setRead(o, { vol: Math.min(+r.vol || 0, v - 1), cap: cv[v] ? Math.min(p.cap, cv[v][0] - 1) : cv[v - 1] ? Math.min(p.cap, cv[v - 1][1]) : p.cap });
 }
+// ultimo capitolo che puoi segnare: quello uscito (se lo conosco)
+const capMax = (o) => +o.capUltimo || Infinity;
 function capStep(o, d) {
   const p = readPos(o), base = p.cap || o.capvol?.[p.vol]?.[1] || 0;
+  if (d > 0 && base + d > capMax(o)) { note(`Il capitolo ${base + d} non è ancora uscito: l'ultimo è il ${o.capUltimo}.`); return Promise.resolve(false); }
   return setRead(o, { vol: d < 0 ? Math.min(+o.read?.vol || 0, p.vol) : o.read?.vol, cap: Math.max(0, base + d) });
 }
 const mpUrl = (o) => { const id = /titles\/(\d+)/.exec(o?.mp || '')?.[1] || (/^\d+$/.test(o?.mp || '') ? o.mp : ''); return id ? 'https://mangaplus.shueisha.co.jp/titles/' + id : ''; };
@@ -757,13 +767,15 @@ function drawRepair(o) {
   openSheet('Ripara ' + o.nome, `${its ? `<h3 class="sec" style="margin-top:0">Volumi rimessi in doppio</h3><div class="list">${its}</div>` : ''}${eds2 ? `<h3 class="sec">Edizioni create da AnimeClick</h3><div class="list">${eds2}</div>` : ''}<p class="small">Toglie solo quello che è spuntato. Su questi volumi non avevi segnato niente (posseduto, wishlist, prezzi); quelli tolti AnimeClick non li riproporrà.</p><p><button class="btn pri" data-a="repgo">Togli quelli spuntati</button></p>`);
 }
 // link per leggere un capitolo: inglese su MANGA Plus (il capitolo se ne conosco il codice), italiano dal link della serie ({cap} = numero)
-const IT_DEFAULT = { 'one piece': 'https://onepiecepower.forumfree.it/?t=81242221' };
-const itLinkOf = (o) => (o.itLink != null ? o.itLink : IT_DEFAULT[String(o.nome || '').trim().toLowerCase()] || '');
+const IT_DEFAULT = { 'one piece': 'https://onepiecepower.net/manga8/onepiece/volumi/reader/{cap}' };
+const IT_OLD = 'https://onepiecepower.forumfree.it/?t=81242221';
+const itLinkOf = (o) => (o.itLink != null && o.itLink !== IT_OLD ? o.itLink : IT_DEFAULT[String(o.nome || '').trim().toLowerCase()] || '');
 function readLinks(o, n) {
   const mpId = o.mpCap?.[n], mp = mpUrl(o), it = itLinkOf(o).trim();
   const en = mpId ? 'https://mangaplus.shueisha.co.jp/viewer/' + mpId : mp;
   let itU = '';
-  try { const u = new URL(it.replaceAll('{cap}', n || '')); if (/^https?:$/.test(u.protocol)) itU = u.href; } catch {}
+  // {cap} = numero del capitolo (almeno 3 cifre, come 001)
+  try { const u = new URL(it.replaceAll('{cap}', n ? String(n).padStart(3, '0') : '')); if (/^https?:$/.test(u.protocol)) itU = u.href; } catch {}
   const site = itU ? (/onepiecepower/.test(itU) ? 'One Piece Power' : new URL(itU).hostname.replace(/^www\./, '')) : '';
   return { en, enDirect: !!mpId, it: itU, site };
 }
@@ -806,7 +818,7 @@ function readCard(o) {
   ${go}
   ${cells.length ? `<div class="rc-tl${cells.length === 1 ? ' one' : ''}">${cells.join('')}</div>` : ''}
   ${nv || fin ? '' : '<p class="rc-note">Capitoli dei volumi non trovati: indica la pagina Wikipedia in «Ho letto fino a…».</p>'}
-  ${fin ? '' : `<div class="rc-a"><button class="btn pri" data-a="cap1">${at ? `${ICON.check}Letto il ${nx || at + 1}` : '+1 capitolo'}</button>${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>`}
+  ${fin ? '' : ok && !fin ? `<div class="rc-a"><p class="rc-wait">${ICON.check}<span>${o.capNext ? 'Sei in pari' : `Sei in pari: il ${(o.capUltimo || 0) + 1} non è ancora uscito`}</span></p>${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>` : `<div class="rc-a"><button class="btn pri" data-a="cap1">${at ? `${ICON.check}Letto il ${nx || at + 1}` : '+1 capitolo'}</button>${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>`}
   <button class="rc-l" data-a="readset">Ho letto fino a…<span>${ICON.chev}</span></button>
 </section>`;
 }
@@ -1788,9 +1800,9 @@ document.addEventListener('click', async (ev) => {
     }
     case 'cap1': { const o = S.opere[UI.op], q = readPos(o);
       if (q.vol && !q.cap && !Object.keys(o.capvol || {}).length) { readForm(o); note('Scrivi l\'ultimo capitolo letto: i capitoli dei volumi non li conosco ancora.'); break; }
-      await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto.`); break; }
+      if (await capStep(o, 1) !== false) note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto.`); break; }
     case 'capm1': await capStep(S.opere[UI.op], -1); break;
-    case 'mpread': { const o = S.opere[UI.op], n = +b.dataset.n || 0; if (n && readPos(o).cap >= n) break; await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto: se non lo leggi, tocca −1.`); break; }
+    case 'mpread': { const o = S.opere[UI.op], n = +b.dataset.n || 0; if (n && readPos(o).cap >= n) break; if (await capStep(o, 1) === false) break; note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto: se non lo leggi, tocca −1.`); break; }
     case 'readset': readForm(S.opere[UI.op]); break;
     case 'rsync': syncRead(UI.sh?.op || UI.op, null, true); break;
     case 'add-item': formItem(e); break;
@@ -1996,6 +2008,7 @@ document.addEventListener('submit', async (ev) => {
   if (f.id === 'fRead') {
     const o = S.opere[UI.sh.op];
     const capN = Math.max(0, Math.round(+d.cap || 0)), volN = Math.max(0, Math.round(+d.vol || 0)), p = readPos(o);
+    if (capN > capMax(o) && capN !== p.cap) { note(`Il capitolo ${capN} non è ancora uscito: l'ultimo è il ${o.capUltimo}.`); return; }
     // conta il campo che hai cambiato: il capitolo, oppure il volume (che porta con sé il suo ultimo capitolo)
     const cv = o.capvol || {};
     let read = { cap: p.cap, vol: +o.read?.vol || 0 };

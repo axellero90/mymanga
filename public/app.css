@@ -363,3 +363,5 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 .er2 .cnt svg{width:13px;height:13px;stroke:currentColor;stroke-width:3;fill:none}
 .rc-tl.one .rc-cell{display:grid;grid-template-columns:1fr auto;column-gap:12px;align-items:baseline}
 .rc-tl.one .rc-cell .rc-k{grid-row:1}.rc-tl.one .rc-cell b{grid-row:2;grid-column:1}.rc-tl.one .rc-cell .rc-rel{grid-row:1;grid-column:2;margin:0}.rc-tl.one .rc-cell>span:last-child{grid-row:2;grid-column:2;text-align:right}.rc-tl.one .rc-cell .rc-rel{text-align:right}
+.rc .rc-wait{flex:1;display:flex;align-items:center;gap:8px;margin:0;min-height:44px;padding:0 14px;border-radius:999px;background:color-mix(in srgb,#2e9d5b 14%,var(--card2));color:#2e9d5b;font-size:14px;font-weight:700}
+.rc .rc-wait svg{width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:2.6;fill:none}
