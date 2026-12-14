@@ -252,3 +252,4 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 .vgi .cv{position:relative}.vgi .flag{position:absolute;left:6px;top:6px;font-size:26px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5));pointer-events:none}
 .vgi .small{margin-top:-6px}
 .vact{display:flex;justify-content:space-between;gap:8px;margin-top:-2px}.vact button{font-size:13px;color:var(--mut);padding:6px 2px;min-height:32px}.vact .dl{color:var(--acc)}
+#swb{position:fixed;left:6px;top:50%;z-index:45;width:40px;height:40px;border-radius:50%;background:var(--card);box-shadow:var(--sh);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transform:translateY(-50%)}#swb svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2.4}

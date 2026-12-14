@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.11.4', date: '2026-12-14', title: 'Swipe per tornare indietro',
+    groups: [['Navigazione', ['Trascina il dito dal bordo sinistro dello schermo verso destra per tornare indietro (dall\'edizione alla serie, dalla serie alla libreria), come nelle app dell\'iPhone.']]],
+  },
+  {
     version: '1.11.3', date: '2026-12-14', title: 'Niente doppioni da AnimeClick',
     groups: [['Correzioni', [
       'Nelle finestre con più volumi (gruppi, variant, volumi nel mondo) ogni copertina ha «Modifica» ed «Elimina».',
@@ -1528,7 +1532,7 @@ document.addEventListener('click', async (ev) => {
     case 'op': saveScroll(); UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); break;
     case 'ed': saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); fetchPrices(S.ed[UI.ed]); mergeDupes(S.ed[UI.ed]); break;
     case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); if (b.dataset.n) { UI.sh = { k: 'vol', n: +b.dataset.n }; drawVol(); } break; }
-    case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); restoreScroll(); break;
+    case 'back': goBack(); break;
     case 'lay': UI.lay = b.dataset.v === 'list' ? 'list' : 'grid'; ls.set('lay', UI.lay); render(); break;
     case 'find': UI.find = !UI.find; if (!UI.find) UI.q = ''; $('#q').value = UI.q; render(); if (UI.find) $('#q').focus(); break;
     case 'rap': UI.rap = !UI.rap; render(); break;
@@ -1800,6 +1804,41 @@ async function updateApp() {
     if (hidAt && Date.now() - hidAt > 60e3 && $('#sheet').hidden) updateApp();
   });
 }
+function goBack() { if (UI.ed) UI.ed = null; else if (UI.op) UI.op = null; else return false; render(); restoreScroll(); return true; }
+// Trascina dal bordo sinistro verso destra per tornare indietro
+{
+  const ind = document.createElement('div');
+  ind.id = 'swb';
+  ind.innerHTML = ICON.back;
+  document.body.append(ind);
+  let sx = null, sy = 0, dx = 0, on = false;
+  const reset = () => { sx = null; dx = 0; on = false; ind.style.opacity = 0; ind.style.transform = ''; $('#view').style.transform = ''; $('#view').style.transition = ''; };
+  addEventListener('touchstart', (ev) => {
+    const t = ev.touches[0];
+    sx = t.clientX < 28 && ev.touches.length === 1 && $('#sheet').hidden && $('#peek').hidden && loaded && (UI.ed || UI.op) ? t.clientX : null;
+    sy = t.clientY; dx = 0; on = false;
+  }, { passive: true });
+  addEventListener('touchmove', (ev) => {
+    if (sx == null) return;
+    const t = ev.touches[0], x = t.clientX - sx, y = Math.abs(t.clientY - sy);
+    if (!on && y > 24 && y > x) { reset(); return; }
+    if (x > 10) on = true;
+    if (!on) return;
+    dx = Math.max(0, x);
+    const k = Math.min(1, dx / 110);
+    ind.style.opacity = k;
+    ind.style.transform = `translate(${Math.min(dx, 120) * 0.5}px, -50%) scale(${0.7 + k * 0.3})`;
+    $('#view').style.transform = `translateX(${Math.min(dx, 160) * 0.35}px)`;
+  }, { passive: true });
+  addEventListener('touchend', () => {
+    if (sx == null) return;
+    const go = on && dx >= 110;
+    $('#view').style.transition = 'transform .15s';
+    reset();
+    if (go) { try { navigator.vibrate?.(8); } catch {} goBack(); }
+  });
+  addEventListener('touchcancel', reset);
+}
 // Trascina in giù dall'inizio della pagina per ricaricare
 {
   const ptr = document.createElement('div');
@@ -1807,7 +1846,7 @@ async function updateApp() {
   ptr.innerHTML = '<svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M20 4v4h-4"/></svg>';
   document.body.append(ptr);
   let y0 = null, dy = 0, busy = false;
-  addEventListener('touchstart', (ev) => { y0 = scrollY <= 0 && $('#sheet').hidden && $('#peek').hidden && loaded && !busy ? ev.touches[0].clientY : null; dy = 0; }, { passive: true });
+  addEventListener('touchstart', (ev) => { y0 = ev.touches[0].clientX >= 28 && scrollY <= 0 && $('#sheet').hidden && $('#peek').hidden && loaded && !busy ? ev.touches[0].clientY : null; dy = 0; }, { passive: true });
   addEventListener('touchmove', (ev) => {
     if (y0 == null) return;
     dy = Math.max(0, ev.touches[0].clientY - y0);
