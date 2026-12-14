@@ -278,3 +278,22 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 #swb{position:fixed;left:6px;top:50%;z-index:45;width:40px;height:40px;border-radius:50%;background:var(--card);box-shadow:var(--sh);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transform:translateY(-50%)}#swb svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2.4}
 .repb{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;width:100%;text-align:left;margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--soft);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}.repb b{color:var(--acc);font-size:15px}.repb span{grid-column:1;font-size:13px;color:var(--mut)}.repb svg{grid-row:1/3;grid-column:2;color:var(--acc)}
 .vgi .omni{color:var(--acc);font-weight:700}
+/* elenco edizioni: ventaglio */
+.eds{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);overflow:hidden;display:block!important}
+.er2{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px 12px 12px 10px;border-bottom:1px solid var(--line)}
+.er2:last-child{border-bottom:0}
+.efan{position:relative;flex:none;width:68px;height:66px}
+.efan>span{position:absolute;top:8px;width:36px}
+.efan .cover{width:100%;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.18);background:var(--card2);outline:1px solid var(--line)}
+.efan .cover .ph b{font-size:11px}.efan .cover .ph small{display:none}
+.efan>span:nth-child(1){left:16px;top:3px;z-index:3}
+.efan>span:nth-child(2){left:1px;transform:rotate(-9deg);z-index:2}
+.efan>span:nth-child(3){left:31px;transform:rotate(9deg);z-index:1}
+.efan.one>span{left:16px;top:3px}
+.er2 .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.er2 b{font-size:16px;line-height:1.25}
+.er2 .bar{flex:none;height:5px;margin-top:5px}
+.er2 .cnt{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;padding:5px 10px;border-radius:999px;background:var(--soft);color:var(--acc)}
+.er2 .cnt.ok{background:color-mix(in srgb,#2e9d5b 16%,var(--card));color:#2e9d5b}
+.er2 .cnt.zero{background:var(--card2);color:var(--mut)}
+.er2 .cnt svg{width:13px;height:13px;stroke:currentColor;stroke-width:3;fill:none}

@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.13', date: '2026-12-14', title: 'Edizioni in un colpo d\'occhio',
+    groups: [['Serie', [
+      'Nuova grafica dell\'elenco delle edizioni: un ventaglio con tre copertine (a colori quelle che hai, in grigio quelle che mancano), il nome, la barra di avanzamento e il conteggio «105/112» in evidenza.',
+      'Le edizioni complete hanno il conteggio in verde con la spunta.',
+    ]]],
+  },
+  {
     version: '1.12.4', date: '2026-12-14', title: 'Volumi nel mondo: più volumi in uno',
     groups: [['Volumi nel mondo', [
       'Un libro straniero che raccoglie più volumi (come l\'edizione 3 in 1 americana di One Piece, volumi 1-2-3) si segna con «Dal volume» e «Al volume».',
@@ -729,9 +736,19 @@ function vOp() {
   if (!es.length) h += '<p class="empty">Nessuna edizione ancora: «Carica da AnimeClick» le trova tutte da sola, oppure aggiungile a mano con «+ Edizione».</p>';
   return h + '</div>';
 }
+// tre copertine a ventaglio: prima quelle che hai (le più recenti), poi quelle che mancano
+function edFan(e) {
+  const ns = nums(e), withCv = (n) => !!coverOf(e, n);
+  const mine = ns.filter((n) => has(e, n) && withCv(n)).reverse();
+  const miss = ns.filter((n) => !has(e, n) && withCv(n));
+  const pick = [...mine, ...miss].slice(0, 3);
+  if (!pick.length) { const n = bestN(e); return `<span class="efan one"><span class="${n && has(e, n) ? '' : 'off'}">${n ? coverHtml(e, n) : blankCover('')}</span></span>`; }
+  return `<span class="efan${pick.length === 1 ? ' one' : ''}">${pick.map((n) => `<span class="${has(e, n) ? '' : 'off'}">${coverHtml(e, n)}</span>`).join('')}</span>`;
+}
 function edRow(e) {
-  const p = prog(e), n = bestN(e);
-  return `<button class="er" data-a="ed" data-id="${esc(e.id)}">${n ? coverHtml(e, n) : blankCover('')}<span class="tx"><b>${esc(e.nome)}</b><span class="small">${esc([e.editore, e.lingua].filter(Boolean).join(' · '))}${e.verifica ? ' · <em>da verificare</em>' : ''}</span>${progHtml(p)}</span>${ICON.chev}</button>`;
+  const p = prog(e), done = p.tot > 0 && p.own >= p.tot;
+  const meta = [e.editore, p.tot ? `${p.own} di ${p.tot}` : '', e.lingua && e.lingua !== 'Italiano' ? e.lingua : ''].filter(Boolean).join(' · ');
+  return `<button class="er2" data-a="ed" data-id="${esc(e.id)}">${edFan(e)}<span class="tx"><b>${esc(e.nome)}</b><span class="small">${esc(meta)}${e.verifica ? ' · <em>da verificare</em>' : ''}</span><span class="bar"><i style="width:${pct(p)}%"></i></span></span><span class="cnt${done ? ' ok' : p.own ? '' : ' zero'}">${done ? ICON.check : ''}${p.own}/${p.tot}</span></button>`;
 }
 
 function vEd() {
