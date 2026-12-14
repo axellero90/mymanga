@@ -35,6 +35,17 @@ export function normIsbn(v) {
 }
 
 const https = (u) => (u ? String(u).replace(/^http:/, 'https:').replace('&edge=curl', '') : null);
+// la stessa copertina in formato più grande, se la fonte lo permette (poi si riprova con quella normale)
+export function sizes(u) {
+  const s = String(u || '');
+  if (/covers\.openlibrary\.org\/b\/(id|isbn)\/[^/]+-[SML]\.jpg/.test(s)) return [s.replace(/-[SML]\.jpg/, '-L.jpg'), s.replace(/-[SML]\.jpg/, '-M.jpg')];
+  if (/books\.google\.com\/books\/(content|publisher)/.test(s) || /googleusercontent\.com/.test(s)) {
+    const base = s.replace(/&zoom=\d/, '').replace(/&fife=[^&]*/, '');
+    return [base + '&fife=w1000', base + '&zoom=3', s];
+  }
+  if (/animeclick\.it/.test(s)) return [s.replace(/-thumb-mini(\.\w+)$/, '$1'), s].filter((x, i, a) => a.indexOf(x) === i);
+  return [s];
+}
 
 async function fromOpenLibrary(ctx, isbn) {
   const d = await getJson(ctx, `https://openlibrary.org/isbn/${isbn}.json`);
@@ -44,7 +55,7 @@ async function fromOpenLibrary(ctx, isbn) {
     publisher: Array.isArray(d.publishers) ? d.publishers[0] : null,
     date: d.publish_date || null,
     pages: d.number_of_pages || null,
-    covers: (d.covers || []).filter((c) => c > 0).slice(0, 2).map((c) => `https://covers.openlibrary.org/b/id/${c}-M.jpg`),
+    covers: (d.covers || []).filter((c) => c > 0).slice(0, 2).map((c) => `https://covers.openlibrary.org/b/id/${c}-L.jpg`),
   };
 }
 
@@ -206,7 +217,7 @@ export async function fetchCover(ctx) {
     const info = await lookupIsbn(ctx, normIsbn(b.isbn));
     list = info.covers || [];
   } else throw bad("Serve l'ISBN o un'immagine scelta");
-  for (const url of list) {
+  for (const url of list.flatMap(sizes).slice(0, 6)) {
     const img = await download(ctx, url);
     if (img) return json({ cover: await save(ctx, c, img.mime, img.b64, img.source) });
   }
@@ -264,10 +275,10 @@ export async function autoCover(ctx) {
   if (!tries.length) {
     const ol = await getJson(ctx, `https://openlibrary.org/search.json?title=${encodeURIComponent(want.serie + ' ' + (want.titolo || want.n))}&limit=10&fields=title,subtitle,cover_i,publisher`);
     for (const d of ol?.docs || []) {
-      if (d.cover_i && matches({ title: d.title, subtitle: d.subtitle, publisher: (d.publisher || [])[0] }, want)) tries.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`);
+      if (d.cover_i && matches({ title: d.title, subtitle: d.subtitle, publisher: (d.publisher || [])[0] }, want)) tries.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`);
     }
   }
-  for (const url of tries.slice(0, 3)) {
+  for (const url of tries.slice(0, 3).flatMap(sizes).slice(0, 7)) {
     const img = await download(ctx, url);
     if (img) return json({ cover: await save(ctx, c, img.mime, img.b64, img.source) });
   }

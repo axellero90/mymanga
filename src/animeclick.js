@@ -3,7 +3,7 @@
 // solo l'elenco ridotto: titolo, numero, copertina. Uso personale, citando la fonte nell'app.
 import { bad, notFound, json, readJson } from './lib.js';
 import { checkId } from './library.js';
-import { downloadImage, saveCover, coverParts } from './covers.js';
+import { downloadImage, saveCover, coverParts, lookupIsbn, normIsbn, sizes } from './covers.js';
 
 const UA = { 'user-agent': 'MyManga/1.0 (collezione personale; legge la pagina edizioni al massimo ogni 12 ore)' };
 const doFetch = (ctx) => ctx.env.FETCH || fetch;
@@ -364,4 +364,40 @@ export async function prices(ctx) {
   let r = await loadRows(ctx, ctx.params.opera);
   if (!r.rows.some((x) => 'price' in x)) r = await loadRows(ctx, ctx.params.opera, true);
   return json({ rows: r.rows.filter((x) => x.price).map(({ id, prefix, n, reprint, price }) => ({ id, prefix, n, reprint, price })) });
+}
+
+// Copertina più nitida: quando la ingrandisci, l'app chiede di cercarne una versione più grande
+// (AnimeClick a piena risoluzione, Open Library grande, Google Books grande). La sostituisce solo se è davvero più grande.
+export async function hdCover(ctx) {
+  const c = coverParts(ctx.params.id);
+  const cur = await ctx.db.prepare('SELECT length(b64) AS len, source FROM covers WHERE id = ?').bind(c.id).first();
+  if (!cur) throw notFound('Copertina non trovata');
+  if (/foto| hd$/.test(cur.source || '')) return json({ cover: null });
+  const row = await ctx.db.prepare('SELECT opera, data FROM edizioni WHERE id = ?').bind(c.ed).first();
+  if (!row) throw notFound('Edizione non trovata');
+  const ed = JSON.parse(row.data);
+  const item = ['speciale', 'mondo', 'variant'].includes(ed.tipo) ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
+  const urls = [];
+  // AnimeClick: l'immagine intera del volume collegato
+  try {
+    if (ed.ac || item?.acId) {
+      const { rows } = await loadRows(ctx, row.opera);
+      const r = item?.acId ? rows.find((x) => x.id === String(item.acId)) : rows.find((x) => x.prefix === ed.ac && x.n === c.n && !x.reprint);
+      if (r?.img) urls.push(...sizes(r.img));
+    }
+  } catch {}
+  // dal codice del volume
+  const isbn = item?.isbn || ed.isbns?.[c.n] || (await ctx.db.prepare("SELECT json_extract(data,'$.isbn') AS i FROM copie WHERE ed = ? AND json_extract(data,'$.n') = ? AND json_extract(data,'$.isbn') <> '' LIMIT 1").bind(c.ed, c.n).first('i'));
+  if (isbn) { try { for (const u of (await lookupIsbn(ctx, normIsbn(isbn))).covers || []) urls.push(...sizes(u)); } catch {} }
+  let best = null;
+  for (const u of [...new Set(urls)].slice(0, 6)) {
+    const img = await downloadImage(ctx, u);
+    if (img && img.b64.length > (best?.b64.length || 0)) best = img;
+  }
+  // segno comunque che ci ho provato, così non si riprova a ogni ingrandimento
+  if (!best || best.b64.length < cur.len * 1.3) {
+    await ctx.db.prepare("UPDATE covers SET source = COALESCE(source, '') || ' hd' WHERE id = ?").bind(c.id).run();
+    return json({ cover: null });
+  }
+  return json({ cover: await saveCover(ctx, c, best.mime, best.b64, best.source + ' hd') });
 }

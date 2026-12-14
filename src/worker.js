@@ -35,6 +35,7 @@ const routes = [
   ['POST', '/api/ac/:opera/import', ac.importSeries],
   ['POST', '/api/read/:opera/sync', rd.sync],
   ['POST', '/api/cover/:id/ac', ac.cover],
+  ['POST', '/api/cover/:id/hd', ac.hdCover],
 
   ['GET', '/api/backup', bk.backupDownload],
   ['POST', '/api/backup/restore', bk.backupRestore],

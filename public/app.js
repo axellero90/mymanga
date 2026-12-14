@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.11.1', date: '2026-12-14', title: 'Copertine ingrandite più nitide',
+    groups: [['Copertine', [
+      'Tenendo premuta una copertina la vedi sempre a colori, anche se non ce l\'hai.',
+      'Quando la ingrandisci l\'app cerca da sola una versione più grande (AnimeClick, Open Library, Google Books) e, se la trova, la sostituisce: la vedi più nitida subito e anche in libreria.',
+      'Le copertine nuove si scaricano già nel formato più grande disponibile.',
+    ]]],
+  },
+  {
     version: '1.11', date: '2026-12-14', title: 'Volumi nel mondo',
     groups: [['Volumi nel mondo', [
       '«Volume 1 nel mondo» diventa «Volumi nel mondo»: la collezione va dal volume 1 all\'ultimo uscito, come un\'edizione normale.',
@@ -883,13 +891,29 @@ function showAccount() {
 }
 
 // ---------- anteprima: tenendo premuto su una copertina ----------
+// copertina più nitida: una volta per copertina, quando la ingrandisci
+const HD_TRIED = new Set();
+async function sharpen(e, n) {
+  const id = e.id + '_' + n, c = S.cover[id];
+  if (!c || HD_TRIED.has(id) || / hd$|foto/.test(c.source || '')) return;
+  HD_TRIED.add(id);
+  try {
+    const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/hd`, {});
+    if (!r.cover) return;
+    S.cover[id] = r.cover;
+    const img = $('#peek:not([hidden]) .cover img');
+    if (img) img.src = coverOf(e, n);
+    render();
+  } catch {}
+}
 function peek(e, n) {
   const o = S.opere[e.opera] || {}, own = has(e, n), it = itemOf(e, n);
   const cs = at(e, n).filter((c) => c.own);
   const p = $('#peek');
-  p.className = own ? '' : 'off';
+  p.className = '';
   p.innerHTML = `${coverHtml(e, n)}<div class="cap"><h3>${esc(o.nome || '')}</h3><p>${esc(e.nome)} · ${esc(it ? it.t : 'Volume ' + n)}</p><p>${own ? 'Ce l\'hai' + (isRead(e, n) ? ' · letto' : ' · da leggere') + (cs.length > 1 ? ' · ' + cs.length + ' versioni' : '') : wants(e, n) ? 'Nella wishlist' : 'Non ce l\'hai'}</p></div>`;
   p.hidden = false; syncLock();
+  sharpen(e, n);
   try { navigator.vibrate?.(12); } catch {}
 }
 let press = null, pressFired = false;

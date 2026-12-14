@@ -123,6 +123,12 @@ await step('codice a barre: dati del libro da Open Library e Google Books, codic
 await step('cerca copertina: dall\'ISBN (seguendo il reindirizzamento consentito) e dalla ricerca', async () => {
   const r = ok(await me('POST', '/api/cover/op-blu_12/fetch', { isbn: '9788822600011' }));
   assert.equal(r.cover.source, 'covers.openlibrary.org');
+  assert.ok(calls().some((u) => u.endsWith('/b/id/123-L.jpg')), 'prova prima la copertina grande');
+  // ingrandendo: cerca una versione più grande; se non c'è non cambia niente e non riprova
+  assert.equal(ok(await me('POST', '/api/cover/op-blu_12/hd', {})).cover, null);
+  const n0 = calls().length;
+  assert.equal(ok(await me('POST', '/api/cover/op-blu_12/hd', {})).cover, null);
+  assert.equal(calls().length, n0, 'già provato: non riscarica');
   const s = ok(await me('GET', '/api/search?q=Dandadan%203'));
   assert.ok(s.results.length >= 2);
   const g = s.results.find((x) => x.source === 'Google Books');
