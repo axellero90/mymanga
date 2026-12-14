@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.14', date: '2026-12-14', title: 'Letto tutto',
+    groups: [['Lettura', [
+      'Se una serie è conclusa e hai letto l\'ultimo volume, la scheda Lettura mostra «16/16» con il badge verde «letto tutto», senza i pulsanti dei capitoli. Anche nelle statistiche compare «letto tutto».',
+    ]], ['Correzioni', [
+      'Non compare più «Sei al capitolo 1» quando hai segnato i volumi letti ma l\'app non conosce i capitoli: conta il volume.',
+      'Se l\'app non conosce i capitoli dei volumi, «+1 capitolo» ti chiede a che capitolo sei invece di ripartire da 1.',
+    ]]],
+  },
+  {
     version: '1.13.1', date: '2026-12-14', title: 'Elenco edizioni più pulito',
     groups: [['Serie', [
       'Sotto il nome dell\'edizione non c\'è più «1 di 110»: il conteggio resta solo nel riquadro a destra.',
@@ -478,8 +487,13 @@ function readPos(o) {
   let vol = Math.max(0, +r.vol || 0);
   const cap = Math.max(0, +r.cap || 0);
   if (cap) for (const [v, x] of Object.entries(cv)) if (x[1] <= cap && +v > vol) vol = +v;
+  // senza i capitoli dei volumi, un capitolo più basso del volume letto è un residuo e non conta
+  if (cap && vol && cap < vol && !Object.keys(cv).length) return { cap: 0, vol };
   return { cap, vol };
 }
+// serie conclusa in Giappone e letta fino all'ultimo volume
+const isConclusa = (o) => /complet|conclus|terminat|finit/i.test(o?.jpStato || '');
+const readAll = (o) => { const t = +o?.jp || 0; return !!t && isConclusa(o) && readPos(o).vol >= t; };
 function isRead(e, n) {
   const v = volOf(e, n);
   return v ? v <= readPos(S.opere[e.opera]).vol : at(e, n).some((c) => c.own && c.letto);
@@ -668,7 +682,7 @@ function drawRepair(o) {
 }
 function readCard(o) {
   if (!eds(o.id).some((e) => SHARED.includes(e.tipo) && e.lett !== false) && !o.capvol && !o.read) return '';
-  const p = readPos(o), cv = o.capvol || {}, last = lastVolCap(o), nv = Object.keys(cv).length;
+  const p = readPos(o), cv = o.capvol || {}, last = lastVolCap(o), nv = Object.keys(cv).length, fin = readAll(o);
   const at = p.cap || cv[p.vol]?.[1] || 0, due = o.capUltimo ? o.capUltimo - at : null;
   let sub = '';
   if (p.cap && nv) {
@@ -677,19 +691,20 @@ function readCard(o) {
     else if (p.cap > last) sub = `Volume ${Math.max(...Object.keys(cv).map(Number))} letto · ${p.cap - last} ${p.cap - last === 1 ? 'capitolo' : 'capitoli'} oltre`;
     else if (p.vol) sub = `Letto fino al volume ${p.vol}`;
   } else if (p.vol) sub = `Letto fino al volume ${p.vol}`;
-  const main = p.cap ? `<span class="rc-k">Sei al capitolo</span><b class="rc-big">${p.cap}</b>` : p.vol ? `<span class="rc-k">Sei al volume</span><b class="rc-big">${p.vol}</b>` : `<b class="rc-start">Da dove inizi?</b><span class="rc-s">Segna l'ultimo capitolo o volume che hai letto.</span>`;
-  const badge = due == null || !at ? '' : due > 0 ? `<div class="rc-badge due"><b>${due}</b><span>da leggere</span></div>` : `<div class="rc-badge ok">${ICON.check}<span>in pari</span></div>`;
+  if (fin) sub = `Hai letto tutti i ${o.jp} volumi`;
+  const main = fin ? `<span class="rc-k">Serie conclusa</span><b class="rc-big">${o.jp}/${o.jp}</b>` : p.cap ? `<span class="rc-k">Sei al capitolo</span><b class="rc-big">${p.cap}</b>` : p.vol ? `<span class="rc-k">Sei al volume</span><b class="rc-big">${p.vol}</b>` : `<b class="rc-start">Da dove inizi?</b><span class="rc-s">Segna l'ultimo capitolo o volume che hai letto.</span>`;
+  const badge = fin ? `<div class="rc-badge ok">${ICON.check}<span>letto tutto</span></div>` : due == null || !at ? '' : due > 0 ? `<div class="rc-badge due"><b>${due}</b><span>da leggere</span></div>` : `<div class="rc-badge ok">${ICON.check}<span>in pari</span></div>`;
   const cells = [];
   if (o.capUltimo) cells.push(`<div class="rc-cell"><span class="rc-k">Ultimo uscito</span><b>Cap. ${o.capUltimo}</b>${o.capData ? `<span class="rc-rel">${relDay(o.capData)}</span><span>${esc(dayFmt(o.capData))}</span>` : `<span>${esc(o.capFonte || '')}</span>`}</div>`);
-  if (o.capNext) cells.push(`<div class="rc-cell nx"><span class="rc-k">Prossimo</span><b>Cap. ${(o.capUltimo || 0) + 1}</b><span class="rc-rel">${relDay(o.capNext)}</span><span>${esc(dayFmt(o.capNext, true))}</span></div>`);
+  if (o.capNext && !fin) cells.push(`<div class="rc-cell nx"><span class="rc-k">Prossimo</span><b>Cap. ${(o.capUltimo || 0) + 1}</b><span class="rc-rel">${relDay(o.capNext)}</span><span>${esc(dayFmt(o.capNext, true))}</span></div>`);
   const mp = mpUrl(o);
   const src = [nv ? 'Wikipedia' : '', o.capFonte && o.capFonte !== 'Wikipedia' ? o.capFonte : ''].filter(Boolean).join(' · ');
   return `<section class="rc">
   <div class="rc-h"><span class="rc-t">${BOOK}Lettura</span>${src ? `<span class="rc-src">${esc(src)}</span>` : ''}</div>
   <div class="rc-m"><div class="rc-n">${main}${sub ? `<span class="rc-s">${esc(sub)}</span>` : ''}</div>${badge}</div>
   ${cells.length ? `<div class="rc-tl${cells.length === 1 ? ' one' : ''}">${cells.join('')}</div>` : ''}
-  ${nv ? '' : '<p class="rc-note">Capitoli dei volumi non trovati: indica la pagina Wikipedia in «Ho letto fino a…».</p>'}
-  <div class="rc-a"><button class="btn pri" data-a="cap1">+1 capitolo</button>${mp ? `<a class="btn rc-mp" href="${esc(mp)}" target="_blank" rel="noopener" data-a="mpread">MANGA Plus</a>` : ''}${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>
+  ${nv || fin ? '' : '<p class="rc-note">Capitoli dei volumi non trovati: indica la pagina Wikipedia in «Ho letto fino a…».</p>'}
+  ${fin ? '' : `<div class="rc-a"><button class="btn pri" data-a="cap1">+1 capitolo</button>${mp ? `<a class="btn rc-mp" href="${esc(mp)}" target="_blank" rel="noopener" data-a="mpread">MANGA Plus</a>` : ''}${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>`}
   <button class="rc-l" data-a="readset">Ho letto fino a…<span>${ICON.chev}</span></button>
 </section>`;
 }
@@ -1069,7 +1084,7 @@ function readStats() {
   }).sort((a, b) => b.d - a.d);
   if (!rows.length) return '';
   const tot = rows.reduce((t, r) => t + Math.max(0, r.d), 0);
-  return `<h3 class="sec">Lettura${tot ? ` · ${tot} capitoli da leggere` : ''}</h3><div class="card">${rows.map(({ o, p, d }) => `<button class="br rrow" data-a="op" data-id="${esc(o.id)}"><span>${esc(o.nome)}</span><span class="mut">${p.cap ? 'cap. ' + p.cap : p.vol ? 'vol. ' + p.vol : '—'}</span><b>${d > 0 ? d + ' da leggere' : o.capUltimo && (p.cap || p.vol) ? 'in pari' : ''}</b></button>`).join('')}</div>`;
+  return `<h3 class="sec">Lettura${tot ? ` · ${tot} capitoli da leggere` : ''}</h3><div class="card">${rows.map(({ o, p, d }) => `<button class="br rrow" data-a="op" data-id="${esc(o.id)}"><span>${esc(o.nome)}</span><span class="mut">${p.cap ? 'cap. ' + p.cap : p.vol ? 'vol. ' + p.vol : '—'}</span><b>${readAll(o) ? 'letto tutto' : d > 0 ? d + ' da leggere' : o.capUltimo && (p.cap || p.vol) ? 'in pari' : ''}</b></button>`).join('')}</div>`;
 }
 function valueStats(sp, li, va, nva, gain) {
   if (!sp && !li && !nva) return '';
@@ -1668,7 +1683,9 @@ document.addEventListener('click', async (ev) => {
       catch (err) { note(err.message); }
       break;
     }
-    case 'cap1': { const o = S.opere[UI.op]; await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto.`); break; }
+    case 'cap1': { const o = S.opere[UI.op], q = readPos(o);
+      if (q.vol && !q.cap && !Object.keys(o.capvol || {}).length) { readForm(o); note('Scrivi l\'ultimo capitolo letto: i capitoli dei volumi non li conosco ancora.'); break; }
+      await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto.`); break; }
     case 'capm1': await capStep(S.opere[UI.op], -1); break;
     case 'mpread': { const o = S.opere[UI.op]; await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto: se non lo leggi, tocca −1.`); break; }
     case 'readset': readForm(S.opere[UI.op]); break;
@@ -1880,7 +1897,7 @@ document.addEventListener('submit', async (ev) => {
     const cv = o.capvol || {};
     let read = { cap: p.cap, vol: +o.read?.vol || 0 };
     if (capN !== p.cap) read = { cap: capN, vol: volN !== p.vol ? volN : Object.keys(cv).length ? 0 : Math.min(read.vol, p.vol) };
-    else if (volN !== p.vol) read = { vol: volN, cap: cv[volN] ? cv[volN][1] : volN < p.vol ? 0 : p.cap };
+    else if (volN !== p.vol) read = { vol: volN, cap: cv[volN] ? cv[volN][1] : volN < p.vol || p.cap < volN ? 0 : p.cap };
     const mp = String(d.mp || '').trim(), wiki = String(d.wiki || '').trim();
     const changed = mp !== (o.mp || '') || wiki !== (o.wiki || '');
     await setRead(o, read);
