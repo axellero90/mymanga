@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.9.6', date: '2026-12-14', title: 'Volumi in più parti',
+    groups: [['Volumi speciali', [
+      'Nei volumi speciali (film, romanzi, artbook…) puoi indicare «Volume n.» e «Volumi in tutto»: per esempio One Piece Film Z, volume 2 di 2.',
+      'Se scrivi quanti sono in tutto, l\'app aggiunge da sola quelli che mancano (in grigio, da collezionare) e li raggruppa in un\'unica copertina «2 VOL».',
+    ]]],
+  },
+  {
     version: '1.9.5', date: '2026-12-14', title: 'Torni dove eri',
     groups: [['Correzioni', [
       'Tornando indietro da un\'edizione o da una serie ritrovi la pagina nel punto in cui l\'avevi lasciata, invece di ripartire dall\'alto.',
@@ -376,7 +383,7 @@ const has = (e, n) => at(e, n).some((c) => c.own);
 const wants = (e, n) => !has(e, n) && at(e, n).some((c) => c.wish);
 const prog = (e) => { const ns = nums(e); return { tot: ns.length, own: ns.filter((n) => has(e, n)).length }; };
 const pct = (p) => (p.tot ? Math.round((p.own / p.tot) * 100) : 0);
-const label = (e, n) => { const it = itemOf(e, n); return it ? (it.vol ? `Vol. ${it.vol} · ${it.t || 'Variant'}` : String(it.t || 'Senza titolo')) : 'Vol. ' + n; };
+const label = (e, n) => { const it = itemOf(e, n); return it ? (it.vol ? `Vol. ${it.vol} · ${it.t || 'Variant'}` : itTitle(it) || 'Senza titolo') : 'Vol. ' + n; };
 const coverOf = (e, n) => { const c = S.cover[e.id + '_' + n]; return c ? `/api/cover/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.updated_at)}` : ''; };
 const isbnOf = (e, n) => itemOf(e, n)?.isbn || e.isbns?.[n] || at(e, n).map((c) => c.isbn).find(Boolean) || '';
 
@@ -433,7 +440,7 @@ const ICON = {
 // copertina: immagine se c'è, altrimenti un segnaposto sobrio con serie e numero
 function coverHtml(e, n, badge = '', read = false) {
   const u = coverOf(e, n), it = itemOf(e, n), o = S.opere[e.opera] || {};
-  return `<span class="cover">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span class="ph"><small>${esc(it?.vol ? it.t || 'Variant' : o.nome || '')}</small><b class="${it && !it.vol ? 't' : ''}">${esc(it ? it.vol ?? it.t : n)}</b></span>`}${badge ? `<span class="badge">${esc(badge)}</span>` : ''}${read ? '<span class="rd" aria-hidden="true">LETTO</span>' : ''}</span>`;
+  return `<span class="cover">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span class="ph"><small>${esc(it?.vol ? it.t || 'Variant' : o.nome || '')}</small><b class="${it && !it.vol ? 't' : ''}">${esc(it ? it.vol ?? itTitle(it) : n)}</b></span>`}${badge ? `<span class="badge">${esc(badge)}</span>` : ''}${read ? '<span class="rd" aria-hidden="true">LETTO</span>' : ''}</span>`;
 }
 const blankCover = (title) => `<span class="cover"><span class="ph"><small>${esc(title)}</small><b></b></span></span>`;
 // il volume più rappresentativo di un'edizione: l'ultimo che hai con copertina, poi qualsiasi copertina
@@ -628,10 +635,25 @@ function varTile(e, vol, list) {
   return `<button class="cv${owned ? '' : ' off'}" data-a="varvol" data-id="${esc(e.id)}" data-n="${+first.n}" data-vol="${vol}" aria-label="Volume ${vol}, ${list.length} variant">${coverHtml(e, +first.n, list.length > 1 ? list.length + ' VAR' : '', isRead(e, +first.n))}<span class="num">${vol ? 'Vol. ' + vol : 'Altro'}${owned ? ` · ${owned}/${list.length}` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
 }
 // Gruppi nelle edizioni a elenco: stesso titolo senza il numero finale (es. «Gold: Il Film - Anime Comics 1» e «… 2»)
+const itTitle = (i) => (i && +i.nv ? `${baseTitle(i.t)} ${+i.nv}` : String(i?.t || ''));
 const baseTitle = (t) => String(t || '').replace(/[\s.,:–-]*(?:vol(?:ume)?\.?|n\.|nr\.?|#)?\s*\d{1,4}\s*$/i, '').trim() || String(t || '');
+// un volume di una serie in più parti: se sai quanti sono, aggiunge quelli che mancano con lo stesso titolo
+function withSiblings(items, it) {
+  if (!it) return items;
+  const base = baseTitle(it.t), key = nrm(base), nt = +it.nt || 0;
+  let out = items.map((i) => (nrm(baseTitle(i.t)) === key && i !== it && nt ? { ...i, nt } : i));
+  if (!nt || !+it.nv) return out;
+  let next = Math.max(0, ...out.map((i) => +i.n)) + 1;
+  for (let k = 1; k <= nt; k++) {
+    if (out.some((i) => nrm(baseTitle(i.t)) === key && (+i.nv === k || (!+i.nv && /\d+\s*$/.test(i.t) && +/(\d+)\s*$/.exec(i.t)[1] === k)))) continue;
+    out.push({ n: next++, t: base, nv: k, nt, ed: it.ed || '', isbn: '' });
+  }
+  return out;
+}
 function itemGroups(e) {
   const g = new Map();
   for (const i of e.items || []) { const k = nrm(baseTitle(i.t)) || 'n' + i.n; if (!g.has(k)) g.set(k, { key: k, title: baseTitle(i.t), list: [] }); g.get(k).list.push(i); }
+  for (const x of g.values()) x.list.sort((a, b) => (+a.nv || 1e4) - (+b.nv || 1e4) || a.n - b.n);
   return [...g.values()];
 }
 function grpTile(e, g) {
@@ -646,7 +668,7 @@ function drawItemList(title, list, back, what = 'volume') {
   index();
   UI.sh = { k: 'list', back };
   openSheet(title, `<div class="vgal">${list.map((i) => {
-    const n = +i.n, own = has(e, n), w = wants(e, n), t = i.t || 'Variant';
+    const n = +i.n, own = has(e, n), w = wants(e, n), t = itTitle(i) || 'Variant';
     return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', isRead(e, n))}</button><b>${esc(t)}</b><button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
   }).join('')}</div><p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
 }
@@ -850,7 +872,7 @@ function drawVol() {
   const n = UI.sh.n, it = itemOf(e, n), cv = coverOf(e, n);
   let h = `<div class="ver"><div class="ph2"><span>${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">Nella libreria la copertina resta in grigio finché non la segni come tua.</p></div>`;
   if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
-  if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div></div>`;
+  if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div>${e.tipo === 'speciale' ? `<div class="two"><label>Volume n.<input data-i="nv" type="number" inputmode="numeric" min="1" max="999" value="${esc(it.nv || '')}" placeholder="—"></label><label>Volumi in tutto<input data-i="nt" type="number" inputmode="numeric" min="1" max="99" value="${esc(it.nt || '')}" placeholder="1"></label></div><p class="small">Se è uno di più volumi: scrivi quanti sono in tutto e l'app aggiunge quelli che mancano.</p>` : ''}</div>`;
   const rv = volOf(e, n), so = S.opere[e.opera] || {};
   if (rv) { const cv = so.capvol?.[rv]; h += `<div class="ver rdv"><label class="ck2"><input type="checkbox" data-rv="${rv}" ${isRead(e, n) ? 'checked' : ''}> <b>Letto</b></label><span class="small">Vale per il vol. ${rv} in tutte le edizioni e variant${cv ? ` · cap. ${cv[0]}–${cv[1]}` : ''}</span></div>`; }
   for (const v of versions(e, n)) {
@@ -1199,7 +1221,7 @@ function formOp(o) {
 }
 function formItem(e) {
   UI.sh = { k: 'item' };
-  openSheet(e.tipo === 'mondo' ? 'Aggiungi lingua' : isVar(e) ? 'Aggiungi variant' : 'Aggiungi volume', `<form class="fm" id="fIt">${isVar(e) ? '<label>Volume numero<input name="vol" type="number" inputmode="numeric" min="0" required></label>' : ''}<label>${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Nome della variant' : 'Titolo'}<input name="t" required placeholder="${e.tipo === 'mondo' ? 'Es. Tedesco' : isVar(e) ? 'Es. Variant Edition' : 'Es. Color Walk 1'}"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div><label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button></form>`);
+  openSheet(e.tipo === 'mondo' ? 'Aggiungi lingua' : isVar(e) ? 'Aggiungi variant' : 'Aggiungi volume', `<form class="fm" id="fIt">${isVar(e) ? '<label>Volume numero<input name="vol" type="number" inputmode="numeric" min="0" required></label>' : ''}<label>${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Nome della variant' : 'Titolo'}<input name="t" required placeholder="${e.tipo === 'mondo' ? 'Es. Tedesco' : isVar(e) ? 'Es. Variant Edition' : 'Es. Color Walk 1'}"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div>${e.tipo === 'speciale' ? '<div class="two"><label>Volume n. (se in più parti)<input name="nv" type="number" inputmode="numeric" min="1"></label><label>Volumi in tutto<input name="nt" type="number" inputmode="numeric" min="1"></label></div>' : ''}<label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button></form>`);
 }
 function formPw() {
   UI.sh = { k: 'pw' };
@@ -1399,6 +1421,14 @@ document.addEventListener('change', async (ev) => {
     put('edizioni', e.id, { ...e, isbns: isb });
     return;
   }
+  if (t.dataset.i === 'nv' || t.dataset.i === 'nt') {
+    const k = t.dataset.i, v = Math.max(0, Math.min(k === 'nv' ? 999 : 99, Math.round(+t.value || 0))) || null;
+    let items = (e.items || []).map((i) => (+i.n === n ? { ...i, [k]: v, ...(k === 'nv' && v ? { t: baseTitle(i.t) } : {}) } : i));
+    items = withSiblings(items, items.find((i) => +i.n === n));
+    await put('edizioni', e.id, { ...e, items });
+    drawVol();
+    return;
+  }
   if (t.dataset.i) {
     put('edizioni', e.id, { ...e, items: (e.items || []).map((i) => (+i.n === n ? { ...i, [t.dataset.i]: t.value.trim() } : i)) });
     $('#shT').textContent = e.nome + ' · ' + label(S.ed[e.id], n);
@@ -1465,7 +1495,10 @@ document.addEventListener('submit', async (ev) => {
   }
   if (f.id === 'fIt') {
     const e = S.ed[UI.ed], n = Math.max(0, ...nums(e)) + 1;
-    put('edizioni', e.id, { ...e, items: [...(e.items || []), { n, t: d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, ''), ...(isVar(e) ? { vol: Math.max(0, Math.round(+d.vol || 0)) } : {}) }] });
+    const nv = Math.max(0, Math.round(+d.nv || 0)) || null, nt = Math.max(0, Math.round(+d.nt || 0)) || null;
+    const it = { n, t: nv ? baseTitle(d.t.trim()) : d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, ''), ...(isVar(e) ? { vol: Math.max(0, Math.round(+d.vol || 0)) } : {}), ...(nv ? { nv } : {}), ...(nt ? { nt } : {}) };
+    const items = [...(e.items || []), it];
+    put('edizioni', e.id, { ...e, items: withSiblings(items, it) });
     if (d.own) setCopy(S.ed[e.id], n, 'Regolare', { own: true });
     closeSheet();
   }
