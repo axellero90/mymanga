@@ -201,11 +201,12 @@ export async function sync(ctx) {
   const w = titles.length ? await wikiChapters(ctx, titles) : { vols: {}, extra: 0, used: [] };
 
   let mp = typeof body.mp === 'string' ? body.mp.trim() : op.mp || '';
-  const mpNo = typeof body.mp === 'string' ? !mp : !!op.mpNo;
+  // «tolta a mano» delle versioni prima della 4 non conta: il vecchio modulo la mandava vuota anche cambiando solo Wikipedia
+  const mpNo = typeof body.mp === 'string' ? !mp : !!op.mpNo && (+op.capVer || 0) >= 4;
   // non collegata a MANGA Plus: la cerco tra i loro titoli (al massimo una volta a settimana)
   let mpCheck = op.mpCheck || null;
   // serie note: il codice su MANGA Plus lo so già
-  if (!mpId(mp)) { const k = names.map(norm).find((n) => MP_KNOWN[n]); if (k) mp = `https://mangaplus.shueisha.co.jp/titles/${MP_KNOWN[k]}`; }
+  if (!mpId(mp) && !mpNo) { const k = names.map(norm).find((n) => MP_KNOWN[n]); if (k) mp = `https://mangaplus.shueisha.co.jp/titles/${MP_KNOWN[k]}`; }
   if (!mpId(mp) && !mpNo && (!mpCheck || Date.now() - Date.parse(mpCheck) > 7 * 86400e3)) {
     const list = await mpText(ctx, 'title_list/allV2');
     const found = list ? findMpTitle(list, names) : null;

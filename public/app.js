@@ -582,7 +582,7 @@ function capStep(o, d) {
 }
 // serie note su MANGA Plus, se il collegamento non c'è ancora
 const MP_KNOWN = { 'one piece': '100020' };
-const mpUrl = (o) => { const id = /titles\/(\d+)/.exec(o?.mp || '')?.[1] || (/^\d+$/.test(o?.mp || '') ? o.mp : '') || MP_KNOWN[String(o?.nome || '').trim().toLowerCase()] || ''; return id ? 'https://mangaplus.shueisha.co.jp/titles/' + id : ''; };
+const mpUrl = (o) => { const id = /titles\/(\d+)/.exec(o?.mp || '')?.[1] || (/^\d+$/.test(o?.mp || '') ? o.mp : '') || (!o?.mpNo && MP_KNOWN[String(o?.nome || '').trim().toLowerCase()]) || ''; return id ? 'https://mangaplus.shueisha.co.jp/titles/' + id : ''; };
 const canVar = (e) => isVar(e) || (e.tipo === 'speciale' && /variant|limited/i.test(e.nome || ''));
 const nums = (e) => (isItems(e) ? (Array.isArray(e.items) ? e.items : []).map((i) => +i.n) : Array.from({ length: Math.max(0, Math.min(2000, +e.usciti || 0)) }, (_, i) => i + 1));
 const itemOf = (e, n) => (isItems(e) ? (e.items || []).find((i) => +i.n === n) : null);
