@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.11.3', date: '2026-12-14', title: 'Niente doppioni da AnimeClick',
+    groups: [['Correzioni', [
+      'Nelle finestre con più volumi (gruppi, variant, volumi nel mondo) ogni copertina ha «Modifica» ed «Elimina».',
+      'AnimeClick non ripropone più un volume che hai già con un titolo scritto diversamente (per esempio «One Piece Film Z» e «Z: Il Film - Anime Comics»): conta il numero e le parole che lo distinguono.',
+      'I doppioni già aggiunti si uniscono da soli quando apri la sezione: resta il tuo, con copertina, copie e prezzi, e prende il collegamento ad AnimeClick.',
+    ]]],
+  },
+  {
     version: '1.11.2', date: '2026-12-14', title: 'Aggiorna da AnimeClick in ogni edizione',
     groups: [['Edizioni', [
       '«Aggiorna da AnimeClick» c\'è in tutte le edizioni, non solo nelle variant.',
@@ -758,9 +766,10 @@ function drawItemList(title, list, back, what = 'volume') {
   if (!e) return;
   index();
   UI.sh = { k: 'list', back };
+  if (UI.delN && !list.some((i) => +i.n === UI.delN)) UI.delN = null;
   openSheet(title, `<div class="vgal">${list.map((i) => {
     const n = +i.n, own = has(e, n), w = wants(e, n), wd = isWorld(e), pa = wd ? paeseOf(i) : '', t = wd ? pa || i.t || 'Lingua' : itTitle(i) || 'Variant', fl = wd ? flagOf(pa) : '';
-    return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', !wd && isRead(e, n))}${fl ? `<span class="flag" aria-hidden="true">${fl}</span>` : ''}</button><b>${esc(t)}</b>${wd && i.t && nrm(i.t) !== nrm(pa) ? `<span class="small">${esc(i.t)}${i.ed ? ' · ' + esc(i.ed) : ''}</span>` : ''}<button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
+    return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', !wd && isRead(e, n))}${fl ? `<span class="flag" aria-hidden="true">${fl}</span>` : ''}</button><b>${esc(t)}</b>${wd && i.t && nrm(i.t) !== nrm(pa) ? `<span class="small">${esc(i.t)}${i.ed ? ' · ' + esc(i.ed) : ''}</span>` : ''}<button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button><div class="vact"><button data-a="varopen" data-n="${n}">Modifica</button><button class="dl" data-a="itdel" data-n="${n}">${UI.delN === n ? 'Tocca di nuovo' : 'Elimina'}</button></div></div>`;
   }).join('')}</div>${isWorld(e) && back?.vol ? `<p><button class="btn" data-a="wadd" data-vol="${back.vol}">+ Lingua per il vol. ${back.vol}</button></p>` : ''}<p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
 }
 function drawVarVol(vol) {
@@ -783,6 +792,39 @@ function reopenBack(b) {
   if (!b || !e) return;
   if (b.k === 'varvol' && (e.items || []).some((i) => (Number(i.vol) || 0) === b.vol)) drawVarVol(b.vol);
   if (b.k === 'grp' && itemGroups(e).some((x) => x.key === b.key && x.list.length)) drawGroup(b.key);
+}
+// stesso volume con titoli scritti in modo diverso: stesso numero e le parole che lo distinguono contenute l'una nell'altra
+const STOPW = new Set(['il', 'la', 'lo', 'i', 'gli', 'le', 'l', 'di', 'del', 'della', 'dei', 'e', 'the', 'of', 'film', 'movie', 'anime', 'comics', 'comic', 'vol', 'volume', 'edizione', 'manga']);
+function itemKey(t, n, serie) {
+  const sw = new Set(nrm(serie).split(' '));
+  let num = n != null && n !== '' ? +n : null;
+  const m = /(\d{1,4})\s*$/.exec(nrm(t));
+  if (num == null && m) num = +m[1];
+  const words = nrm(t).replace(/\d{1,4}\s*$/, '').split(' ').filter((w) => w && !STOPW.has(w) && !sw.has(w));
+  return { num, words: new Set(words) };
+}
+function sameKey(a, b) {
+  if ((a.num || 1) !== (b.num || 1) || !a.words.size || !b.words.size) return false;
+  const [x, y] = a.words.size <= b.words.size ? [a.words, b.words] : [b.words, a.words];
+  return [...x].every((w) => y.has(w));
+}
+// doppioni nati da «Aggiorna da AnimeClick»: tiene il volume scritto da te e gli passa il collegamento
+async function mergeDupes(e) {
+  if (!e || !isItems(e) || isVar(e) || isWorld(e)) return;
+  const serie = S.opere[e.opera]?.nome || '';
+  const items = e.items || [], drop = new Map();
+  for (const a of items) {
+    if (!a.acId || drop.has(a.n) || at(e, +a.n).length) continue;
+    const ka = itemKey(itTitle(a), a.nv, serie);
+    const mine = items.find((b) => b !== a && !b.acId && !drop.has(b.n) && sameKey(ka, itemKey(itTitle(b), b.nv, serie)));
+    if (mine) drop.set(a.n, mine.n);
+  }
+  if (!drop.size) return;
+  const keep = new Map([...drop].map(([from, to]) => [to, items.find((i) => i.n === from).acId]));
+  const out = items.filter((i) => !drop.has(i.n)).map((i) => (keep.has(i.n) ? { ...i, acId: keep.get(i.n) } : i));
+  for (const n of drop.keys()) { const id = e.id + '_' + n; if (S.cover[id]) { delete S.cover[id]; api('DELETE', `/api/cover/${encodeURIComponent(id)}`).catch(() => {}); } }
+  await put('edizioni', e.id, { ...e, items: out });
+  note(drop.size === 1 ? 'Unito 1 doppione arrivato da AnimeClick.' : `Uniti ${drop.size} doppioni arrivati da AnimeClick.`);
 }
 // «Aggiorna da AnimeClick» in un'edizione qualsiasi
 async function acUpdate(e) {
@@ -815,13 +857,14 @@ async function acUpdate(e) {
   const ids = new Set(all.flatMap((x) => [...(x.items || []).map((i) => String(i.acId || '')), ...(x.exclude || [])]).filter(Boolean));
   const strip = (t) => nrm(t).replace(on, '').replace(/\b(il|la|lo|i|gli|le|di|del|della)\b/g, '').replace(/\s+/g, ' ').trim();
   const titles = new Set(all.flatMap((x) => (x.items || []).map((i) => strip(itTitle(i)))));
+  const keys = all.flatMap((x) => (x.items || []).map((i) => itemKey(itTitle(i), i.nv, o.nome)));
   const linked = new Set(all.map((x) => x.ac).filter(Boolean));
   const maxN = {};
   for (const r of rows) if (r.n != null && !r.reprint) maxN[r.prefix] = Math.max(maxN[r.prefix] || 0, r.n);
   // le serie numerate lunghe (o col titolo della serie e basta) sono edizioni normali, non volumi speciali
   const isRegular = (r) => r.n != null && (maxN[r.prefix] > 6 || nrm(r.prefix) === on);
   const words = nrm(e.nome).split(' ').filter((w) => w.length > 2 && !['volumi', 'speciali', 'edizione', 'altri'].includes(w));
-  const cands = rows.filter((r) => !r.reprint && !ids.has(r.id) && !(r.n != null && linked.has(r.prefix)) && !isRegular(r) && !/variant|limited|celebration|anniversar/i.test(r.prefix) && !titles.has(strip(r.t)))
+  const cands = rows.filter((r) => !r.reprint && !ids.has(r.id) && !(r.n != null && linked.has(r.prefix)) && !isRegular(r) && !/variant|limited|celebration|anniversar/i.test(r.prefix) && !titles.has(strip(r.t)) && !keys.some((k) => sameKey(k, itemKey(r.n != null ? r.prefix : r.t, r.n, o.nome))))
     .map((r) => {
       let t = r.n != null ? r.prefix : r.t;
       if (nrm(t).startsWith(on)) t = t.slice(String(o.nome).length).replace(/^[\s\-–:]+/, '') || t;
@@ -1045,7 +1088,7 @@ function syncLock() {
 function openSheet(t, html) { const was = $('#sheet').hidden; $('#shT').textContent = t; $('#shB').innerHTML = html; $('#sheet').hidden = false; syncLock(); if (was) $('#sheet .shc').scrollTop = 0; }
 function closeSheet() {
   if (camStop) { try { camStop(); } catch {} camStop = null; }
-  $('#sheet').hidden = true; UI.sh = null; UI.del = false; syncLock();
+  $("#sheet").hidden = true; UI.sh = null; UI.del = false; UI.delN = null; syncLock();
 }
 
 function versions(e, n) {
@@ -1483,7 +1526,7 @@ document.addEventListener('click', async (ev) => {
   switch (a) {
     case 'retry': boot(); break;
     case 'op': saveScroll(); UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); break;
-    case 'ed': saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); fetchPrices(S.ed[UI.ed]); break;
+    case 'ed': saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); fetchPrices(S.ed[UI.ed]); mergeDupes(S.ed[UI.ed]); break;
     case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); if (b.dataset.n) { UI.sh = { k: 'vol', n: +b.dataset.n }; drawVol(); } break; }
     case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); restoreScroll(); break;
     case 'lay': UI.lay = b.dataset.v === 'list' ? 'list' : 'grid'; ls.set('lay', UI.lay); render(); break;
@@ -1559,6 +1602,19 @@ document.addEventListener('click', async (ev) => {
     case 'varsync': varSync(); break;
     case 'acupd': acUpdate(e); break;
     case 'acadd': acAddPicked(e); break;
+    case 'itdel': {
+      const n = +b.dataset.n, back = UI.sh?.back;
+      if (UI.delN !== n) { UI.delN = n; reopenBack(back); break; }
+      UI.delN = null;
+      for (const c of at(e, n)) await del('copie', c.id);
+      const cvid = e.id + '_' + n;
+      if (S.cover[cvid]) { delete S.cover[cvid]; api('DELETE', `/api/cover/${encodeURIComponent(cvid)}`).catch(() => {}); }
+      const it = itemOf(e, n);
+      await put('edizioni', e.id, { ...e, items: (e.items || []).filter((i) => +i.n !== n), exclude: it?.acId ? [...new Set([...(e.exclude || []), String(it.acId)])] : e.exclude || [] });
+      note('Eliminato. AnimeClick non lo riproporrà.');
+      if (back && (back.k === 'grp' ? itemGroups(S.ed[e.id]).some((x) => x.key === back.key && x.list.length) : (S.ed[e.id].items || []).some((i) => itemVol(e, i) === back.vol))) reopenBack(back); else closeSheet();
+      break;
+    }
     case 'varvol': drawVarVol(+b.dataset.vol); break;
     case 'wadd': formItem(e, +b.dataset.vol); break;
     case 'grp': drawGroup(b.dataset.key); break;
