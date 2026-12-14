@@ -245,3 +245,5 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 .cvt summary{cursor:pointer;font-size:14px;color:var(--mut);padding:6px 0}
 .cvt div{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px 10px;font-size:13px;color:var(--mut);padding:4px 0 10px}
 .rrow{width:100%;text-align:left}.rrow .mut{font-size:13px}
+.cover .rd{position:absolute;z-index:2;left:-17px;top:7px;width:58px;transform:rotate(-45deg);background:var(--acc);color:#fff;font-size:7px;font-weight:800;letter-spacing:.6px;line-height:1;text-align:center;padding:2px 0;box-shadow:0 1px 2px rgba(0,0,0,.3);pointer-events:none}
+.vgi .cover .rd,#peek .cover .rd{left:-24px;top:11px;width:84px;font-size:10px;padding:3px 0}

@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.9.3', date: '2026-12-14', title: 'Fascia «Letto» sulle copertine',
+    groups: [['Lettura', [
+      'I volumi letti hanno una piccola fascia rossa «LETTO» nell\'angolo in alto a sinistra della copertina, anche quelli che non hai.',
+      'Le edizioni con la stessa lettura (blu, New Edition, edicola, variant dello stesso numero) mostrano la fascia sugli stessi volumi.',
+    ]]],
+  },
+  {
     version: '1.9.2', date: '2026-12-14', title: 'Ultimo capitolo corretto',
     groups: [['Correzioni', [
       'L\'ultimo capitolo uscito preso da Wikipedia era sbagliato: contava come capitoli anche le note in fondo alla pagina (One Piece risultava al 1238). Ora le salta, e ogni serie si riaggiorna da sola appena la apri.',
@@ -410,9 +417,9 @@ const ICON = {
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 };
 // copertina: immagine se c'è, altrimenti un segnaposto sobrio con serie e numero
-function coverHtml(e, n, badge = '') {
+function coverHtml(e, n, badge = '', read = false) {
   const u = coverOf(e, n), it = itemOf(e, n), o = S.opere[e.opera] || {};
-  return `<span class="cover">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span class="ph"><small>${esc(it?.vol ? it.t || 'Variant' : o.nome || '')}</small><b class="${it && !it.vol ? 't' : ''}">${esc(it ? it.vol ?? it.t : n)}</b></span>`}${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</span>`;
+  return `<span class="cover">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span class="ph"><small>${esc(it?.vol ? it.t || 'Variant' : o.nome || '')}</small><b class="${it && !it.vol ? 't' : ''}">${esc(it ? it.vol ?? it.t : n)}</b></span>`}${badge ? `<span class="badge">${esc(badge)}</span>` : ''}${read ? '<span class="rd" aria-hidden="true">LETTO</span>' : ''}</span>`;
 }
 const blankCover = (title) => `<span class="cover"><span class="ph"><small>${esc(title)}</small><b></b></span></span>`;
 // il volume più rappresentativo di un'edizione: l'ultimo che hai con copertina, poi qualsiasi copertina
@@ -556,7 +563,7 @@ function tile(e, n, act = 'vol') {
   const variant = cs.some((x) => x.own && x.v !== 'Regolare');
   const unread = own && !isRead(e, n);
   const tot = cs.reduce((s, x) => s + (x.own ? qty(x) : 0), 0);
-  return `<button class="cv${own ? '' : ' off'}" data-a="${act}" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' + (tot > 1 ? ', ' + tot + ' copie' : '') : w ? ', nella wishlist' : ', mancante'))}">${coverHtml(e, n, variant ? 'VAR' : '')}<span class="num">${unread ? '<i title="Da leggere"></i>' : ''}${esc(it ? it.t : n)}${tot > 1 ? `<small class="qt">×${tot}</small>` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
+  return `<button class="cv${own ? '' : ' off'}" data-a="${act}" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(label(e, n) + (own ? ', posseduto' + (tot > 1 ? ', ' + tot + ' copie' : '') : w ? ', nella wishlist' : ', mancante') + (isRead(e, n) ? ', letto' : ''))}">${coverHtml(e, n, variant ? 'VAR' : '', isRead(e, n))}<span class="num">${unread ? '<i title="Da leggere"></i>' : ''}${esc(it ? it.t : n)}${tot > 1 ? `<small class="qt">×${tot}</small>` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
 }
 function row(e, n) {
   const all = at(e, n), cs = all.filter((x) => x.own), own = cs.length > 0, w = !own && all.some((x) => x.wish), it = itemOf(e, n), spent = cs.reduce((s, x) => s + (+x.prezzo || 0), 0);
@@ -599,7 +606,7 @@ function varGroups(e) {
 function varTile(e, vol, list) {
   const owned = list.filter((i) => has(e, +i.n)).length, w = !owned && list.some((i) => wants(e, +i.n));
   const first = list.find((i) => has(e, +i.n) && coverOf(e, +i.n)) || list.find((i) => coverOf(e, +i.n)) || list[0];
-  return `<button class="cv${owned ? '' : ' off'}" data-a="varvol" data-id="${esc(e.id)}" data-n="${+first.n}" data-vol="${vol}" aria-label="Volume ${vol}, ${list.length} variant">${coverHtml(e, +first.n, list.length > 1 ? list.length + ' VAR' : '')}<span class="num">${vol ? 'Vol. ' + vol : 'Altro'}${owned ? ` · ${owned}/${list.length}` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
+  return `<button class="cv${owned ? '' : ' off'}" data-a="varvol" data-id="${esc(e.id)}" data-n="${+first.n}" data-vol="${vol}" aria-label="Volume ${vol}, ${list.length} variant">${coverHtml(e, +first.n, list.length > 1 ? list.length + ' VAR' : '', isRead(e, +first.n))}<span class="num">${vol ? 'Vol. ' + vol : 'Altro'}${owned ? ` · ${owned}/${list.length}` : ''}${w ? '<em class="w">♥</em>' : ''}</span></button>`;
 }
 // Gruppi nelle edizioni a elenco: stesso titolo senza il numero finale (es. «Gold: Il Film - Anime Comics 1» e «… 2»)
 const baseTitle = (t) => String(t || '').replace(/[\s.,:–-]*(?:vol(?:ume)?\.?|n\.|nr\.?|#)?\s*\d{1,4}\s*$/i, '').trim() || String(t || '');
@@ -621,7 +628,7 @@ function drawItemList(title, list, back, what = 'volume') {
   UI.sh = { k: 'list', back };
   openSheet(title, `<div class="vgal">${list.map((i) => {
     const n = +i.n, own = has(e, n), w = wants(e, n), t = i.t || 'Variant';
-    return `<div class="vgi${own ? ' on' : ''}"><button class="cv" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n)}</button><b>${esc(t)}</b><button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
+    return `<div class="vgi${own ? ' on' : ''}"><button class="cv" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', isRead(e, n))}</button><b>${esc(t)}</b><button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
   }).join('')}</div><p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
 }
 function drawVarVol(vol) {
