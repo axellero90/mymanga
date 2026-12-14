@@ -5,6 +5,12 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.10.2', date: '2026-12-14', title: 'Quanto vale su eBay e Vinted',
+    groups: [['Volume', [
+      'Nella scheda di ogni volume i pulsanti «Venduti su eBay» e «Cerca su Vinted»: aprono la ricerca già pronta (su eBay solo gli oggetti venduti), così vedi i prezzi veri e scrivi il valore attuale.',
+    ]]],
+  },
+  {
     version: '1.10.1', date: '2026-12-14', title: 'Prezzi con la virgola',
     groups: [['Correzioni', ['Nei prezzi (listino, acquisto, valore) ora puoi scrivere i decimali con la virgola, come 6,50.']]],
   },
@@ -912,6 +918,15 @@ function versions(e, n) {
   for (const c of at(e, n)) if (!vs.includes(c.v)) vs.push(c.v);
   return vs;
 }
+// testo da cercare sui mercatini: serie + edizione (se ha un nome suo) + numero o titolo
+function marketQuery(e, n) {
+  const o = S.opere[e.opera] || {}, it = itemOf(e, n), on = nrm(o.nome);
+  const withSerie = (t) => (nrm(t).includes(on) ? t : `${o.nome} ${t}`);
+  if (it) return withSerie(isVar(e) ? `${it.vol || ''} ${it.t || ''}` : itTitle(it)).replace(/\s+/g, ' ').trim();
+  const extra = String(e.nome || '').replace(/\(.*?\)/g, '').trim();
+  const base = e.ac && nrm(e.ac).includes(on) ? e.ac.replace(/[()]/g, '') : extra && !/^edizione( (regolare|originale|italiana))?$/i.test(extra) ? withSerie(extra) : o.nome;
+  return `${base} ${n}`.replace(/\s+/g, ' ').trim();
+}
 function drawVol() {
   const e = S.ed[UI.ed];
   if (!e || !UI.sh) { closeSheet(); return; }
@@ -921,6 +936,7 @@ function drawVol() {
   let h = `<div class="ver"><div class="ph2"><span>${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">Nella libreria la copertina resta in grigio finché non la segni come tua.</p></div>`;
   if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
   if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div>${e.tipo === 'speciale' ? `<div class="two"><label>Volume n.<input data-i="nv" type="number" inputmode="numeric" min="1" max="999" value="${esc(it.nv || '')}" placeholder="—"></label><label>Volumi in tutto<input data-i="nt" type="number" inputmode="numeric" min="1" max="99" value="${esc(it.nt || '')}" placeholder="1"></label></div><p class="small">Se è uno di più volumi: scrivi quanti sono in tutto e l'app aggiunge quelli che mancano.</p>` : ''}</div>`;
+  { const q = encodeURIComponent(marketQuery(e, n)); h += `<div class="ver mkt"><span class="small">Quanto vale oggi?</span><a class="btn" href="https://www.ebay.it/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">Venduti su eBay</a><a class="btn" href="https://www.vinted.it/catalog?search_text=${q}" target="_blank" rel="noopener">Cerca su Vinted</a></div>`; }
   const rv = volOf(e, n), so = S.opere[e.opera] || {};
   if (rv) { const cv = so.capvol?.[rv]; h += `<div class="ver rdv"><label class="ck2"><input type="checkbox" data-rv="${rv}" ${isRead(e, n) ? 'checked' : ''}> <b>Letto</b></label><span class="small">Vale per il vol. ${rv} in tutte le edizioni e variant${cv ? ` · cap. ${cv[0]}–${cv[1]}` : ''}</span></div>`; }
   for (const v of versions(e, n)) {
