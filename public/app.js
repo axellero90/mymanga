@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.21', date: '2026-12-14', title: 'One Piece vol. 1 in tutte le lingue',
+    groups: [['Volumi nel mondo', [
+      'In «Volumi nel mondo» di One Piece c\'è il pulsante «+ Tutte le lingue del vol. 1»: aggiunge in grigio (da avere) 26 edizioni del volume 1 da 23 paesi, ognuna con editore e ISBN.',
+      'Le lingue che avevi già (come il cinese) non vengono doppiate: ricevono solo l\'ISBN se mancava.',
+      'Dopo averle aggiunte l\'app cerca da sola le copertine (Open Library e Google Libri); per quelle che non trova usa «Cerca copertina» o una foto.',
+      'Le edizioni 3 in 1 (catalano, portoghese, russo Azbuka) contano per i volumi 1–3.',
+    ]]],
+  },
+  {
     version: '1.20', date: '2026-12-14', title: 'Volumi nel mondo con l\'italiano',
     groups: [['Volumi nel mondo', [
       'Si vedono solo i volumi che hai in almeno una lingua: niente più copertine vuote per i volumi che non hai.',
@@ -946,7 +955,7 @@ function vEd() {
   const ns = nums(e);
   let h = `<div class="wrap"><button class="back" data-a="back">${ICON.back}${esc(o.nome)}</button>
   <div class="ehead"><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><div class="big"><b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</div>${progHtml(p)}${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div>
-  <div class="tools"><button class="btn pri" data-a="acupd">Aggiorna da AnimeClick</button><span class="seg"><button data-a="lay" data-v="grid" aria-pressed="${UI.lay !== 'list'}" aria-label="Griglia">${ICON.grid}</button><button data-a="lay" data-v="list" aria-pressed="${UI.lay === 'list'}" aria-label="Lista">${ICON.list}</button></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button>${ns.length ? '<button class="btn" data-a="autocv">Copertine</button>' : ''}${it ? `<button class="btn" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Variant' : 'Volume'}</button>` : '<button class="btn" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button></div>
+  <div class="tools"><button class="btn pri" data-a="acupd">Aggiorna da AnimeClick</button><span class="seg"><button data-a="lay" data-v="grid" aria-pressed="${UI.lay !== 'list'}" aria-label="Griglia">${ICON.grid}</button><button data-a="lay" data-v="list" aria-pressed="${UI.lay === 'list'}" aria-label="Lista">${ICON.list}</button></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button>${ns.length ? '<button class="btn" data-a="autocv">Copertine</button>' : ''}${it ? `<button class="btn" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Variant' : 'Volume'}</button>` : '<button class="btn" data-a="plus1">+1 uscito</button>'}${isWorld(e) && worldMissing(e).length ? `<button class="btn pri" data-a="wcat">+ Tutte le lingue del vol. 1 (${worldMissing(e).length})</button>` : ''}<button class="btn" data-a="edit-ed">Modifica</button></div>
   ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
   if (canVar(e) && !ns.length) h += `<p class="empty">Ancora nessuna variant: premi «Aggiorna da AnimeClick» e l'app cerca tutte quelle uscite per ${esc(o.nome)}.</p>`;
   else if (!ns.length && !(isWorld(e) && worldVols(e).length)) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
@@ -1000,6 +1009,65 @@ function varGroups(e) {
   const g = new Map();
   for (const i of e.items || []) for (const v of itemVols(e, i)) { if (!g.has(v)) g.set(v, []); g.get(v).push(i); }
   return [...g.entries()].sort((a, b) => a[0] - b[0]);
+}
+// volume 1 nel mondo delle serie note: lingua, paese, editore, ISBN (ol = copertina su Open Library; volA = 3 in 1)
+const WORLD_CAT = { 'one piece': [
+    {"t": "Giapponese", "paese": "Giappone", "ed": "Shueisha", "isbn": "9784088725093", "ol": 1041510},
+    {"t": "Inglese", "paese": "Stati Uniti", "ed": "VIZ Media", "isbn": "9781569319017", "ol": 813900},
+    {"t": "Inglese", "paese": "Regno Unito", "ed": "Gollancz", "isbn": "9780575078680"},
+    {"t": "Francese", "paese": "Francia", "ed": "Glénat · Édition originale", "isbn": "9782723488525", "ol": 11981574},
+    {"t": "Tedesco", "paese": "Germania", "ed": "Carlsen", "isbn": "9783551745811", "ol": 1020563},
+    {"t": "Spagnolo", "paese": "Spagna", "ed": "Planeta Cómic", "isbn": "9788468471525", "ol": 7238874},
+    {"t": "Catalano", "paese": "Spagna", "ed": "Planeta Cómic · 3 in 1", "isbn": "9788411406758", "volA": 3},
+    {"t": "Spagnolo", "paese": "Messico", "ed": "Panini México", "isbn": "9786075280073"},
+    {"t": "Spagnolo", "paese": "Argentina", "ed": "Larp Editores", "isbn": "9789872462857"},
+    {"t": "Portoghese", "paese": "Brasile", "ed": "Panini Brasil", "isbn": "9788573516975"},
+    {"t": "Portoghese", "paese": "Portogallo", "ed": "Devir · 3 in 1", "isbn": "9789895595402", "volA": 3},
+    {"t": "Polacco", "paese": "Polonia", "ed": "J.P. Fantastica", "isbn": "9788374712019"},
+    {"t": "Russo", "paese": "Russia", "ed": "Eksmo", "isbn": "9785699550883"},
+    {"t": "Russo", "paese": "Russia", "ed": "Azbuka · 3 in 1", "isbn": "9785389163188", "volA": 3},
+    {"t": "Ceco", "paese": "Repubblica Ceca", "ed": "Crew", "isbn": "9788076795648"},
+    {"t": "Svedese", "paese": "Svezia", "ed": "Carlsen Comics", "isbn": "9789163828997", "ol": 15108306},
+    {"t": "Danese", "paese": "Danimarca", "ed": "Faraos", "isbn": "9788771766981"},
+    {"t": "Norvegese", "paese": "Norvegia", "ed": "Outland", "isbn": "9788284010823"},
+    {"t": "Finlandese", "paese": "Finlandia", "ed": "Sangatsu Manga", "isbn": "9789521607110"},
+    {"t": "Turco", "paese": "Turchia", "ed": "Gerekli Şeyler", "isbn": "9786055686420", "ol": 12237223},
+    {"t": "Coreano", "paese": "Corea del Sud", "ed": "Daewon C.I.", "isbn": "9788925285641"},
+    {"t": "Cinese", "paese": "Cina", "ed": "Zhejiang People's Fine Arts", "isbn": "9787534023903"},
+    {"t": "Cinese tradizionale", "paese": "Taiwan", "ed": "Tong Li", "isbn": "9789861125794"},
+    {"t": "Thailandese", "paese": "Thailandia", "ed": "Siam Inter Comics", "isbn": "9786165890977"},
+    {"t": "Indonesiano", "paese": "Indonesia", "ed": "Elex Media Komputindo", "isbn": "9789792039504"},
+    {"t": "Vietnamita", "paese": "Vietnam", "ed": "Kim Đồng", "isbn": "9786042040730"}
+] };
+const worldCat = (e) => WORLD_CAT[String(S.opere[e.opera]?.nome || '').trim().toLowerCase()] || [];
+// voci del catalogo che mancano nell'edizione (per ISBN, oppure stessa lingua e paese senza ISBN)
+function worldMissing(e) {
+  const its = e.items || [];
+  return worldCat(e).filter((c) => !its.some((i) => i.isbn === c.isbn));
+}
+async function worldAddCat(e) {
+  const its = [...(e.items || [])], fill = [];
+  let next = Math.max(0, ...its.map((i) => +i.n)) + 1, added = 0, upd = 0;
+  for (const c of worldMissing(e)) {
+    const same = its.find((i) => !i.isbn && itemVol(e, i) === 1 && nrm(paeseOf(i)) === nrm(c.paese) && nrm(String(i.t || '').split(/[\s(]/)[0]) === nrm(c.t.split(' ')[0]));
+    if (same) { same.isbn = c.isbn; if (!same.ed) same.ed = c.ed; if (!same.paese) same.paese = c.paese; upd++; fill.push([+same.n, c]); continue; }
+    const it = { n: next++, vol: 1, t: c.t, paese: c.paese, ed: c.ed, isbn: c.isbn };
+    if (c.volA) it.volA = c.volA;
+    its.push(it); added++; fill.push([it.n, c]);
+  }
+  await put('edizioni', e.id, { ...e, items: its });
+  render();
+  note(`${added} lingue aggiunte${upd ? `, ${upd} completate con l'ISBN` : ''}. Ora cerco le copertine…`);
+  let ok = 0, tried = 0;
+  for (const [n, c] of fill) {
+    const id = e.id + '_' + n;
+    if (S.cover[id]) continue;
+    tried++;
+    for (const body of [c.ol ? { url: `https://covers.openlibrary.org/b/id/${c.ol}-L.jpg` } : null, { isbn: c.isbn }].filter(Boolean)) {
+      try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/fetch`, body); S.cover[id] = r.cover; ok++; render(); break; } catch {}
+    }
+  }
+  note(`Fatto: ${added} lingue aggiunte, ${ok} copertine trovate${tried - ok > 0 ? `; per le altre ${tried - ok} usa «Cerca copertina» o una foto` : ''}.`);
 }
 // le copie in italiano di un volume della serie che hai nelle altre edizioni (regolari, edicola, variant)
 function itaCopies(opId, vol) {
@@ -1952,6 +2020,7 @@ document.addEventListener('click', async (ev) => {
     }
     case 'varvol': drawVarVol(+b.dataset.vol); break;
     case 'itacp': drawItaCopies(+b.dataset.vol); break;
+    case 'wcat': b.disabled = true; await worldAddCat(e); break;
     case 'itaed': closeSheet(); saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
     case 'wadd': formItem(e, +b.dataset.vol); break;
     case 'grp': drawGroup(b.dataset.key); break;
