@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.11.2', date: '2026-12-14', title: 'Aggiorna da AnimeClick in ogni edizione',
+    groups: [['Edizioni', [
+      '«Aggiorna da AnimeClick» c\'è in tutte le edizioni, non solo nelle variant.',
+      'Edizioni normali: aggiorna il totale dei volumi usciti, i prezzi di listino e scarica le copertine che mancano (la prima volta ti chiede quale edizione di AnimeClick è).',
+      'Film, speciali e spin-off: ti mostra i volumi di AnimeClick che non hai ancora in libreria, già spuntati quelli che sembrano di quella sezione; scegli tu cosa aggiungere e scarica le copertine.',
+    ]]],
+  },
+  {
     version: '1.11.1', date: '2026-12-14', title: 'Copertine ingrandite più nitide',
     groups: [['Copertine', [
       'Tenendo premuta una copertina la vedi sempre a colori, anche se non ce l\'hai.',
@@ -642,7 +650,7 @@ function vEd() {
   const ns = nums(e);
   let h = `<div class="wrap"><button class="back" data-a="back">${ICON.back}${esc(o.nome)}</button>
   <div class="ehead"><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><div class="big"><b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</div>${progHtml(p)}${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div>
-  <div class="tools">${canVar(e) ? '<button class="btn pri" data-a="varsync">Aggiorna da AnimeClick</button>' : ''}<span class="seg"><button data-a="lay" data-v="grid" aria-pressed="${UI.lay !== 'list'}" aria-label="Griglia">${ICON.grid}</button><button data-a="lay" data-v="list" aria-pressed="${UI.lay === 'list'}" aria-label="Lista">${ICON.list}</button></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button>${ns.length ? '<button class="btn" data-a="autocv">Copertine</button>' : ''}${it ? `<button class="btn" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Variant' : 'Volume'}</button>` : '<button class="btn" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button></div>
+  <div class="tools"><button class="btn pri" data-a="acupd">Aggiorna da AnimeClick</button><span class="seg"><button data-a="lay" data-v="grid" aria-pressed="${UI.lay !== 'list'}" aria-label="Griglia">${ICON.grid}</button><button data-a="lay" data-v="list" aria-pressed="${UI.lay === 'list'}" aria-label="Lista">${ICON.list}</button></span><button class="btn" data-a="rap" aria-pressed="${UI.rap}">Spunta rapida</button>${ns.length ? '<button class="btn" data-a="autocv">Copertine</button>' : ''}${it ? `<button class="btn" data-a="add-item">+ ${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Variant' : 'Volume'}</button>` : '<button class="btn" data-a="plus1">+1 uscito</button>'}<button class="btn" data-a="edit-ed">Modifica</button></div>
   ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
   if (canVar(e) && !ns.length) h += `<p class="empty">Ancora nessuna variant: premi «Aggiorna da AnimeClick» e l'app cerca tutte quelle uscite per ${esc(o.nome)}.</p>`;
   else if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
@@ -775,6 +783,76 @@ function reopenBack(b) {
   if (!b || !e) return;
   if (b.k === 'varvol' && (e.items || []).some((i) => (Number(i.vol) || 0) === b.vol)) drawVarVol(b.vol);
   if (b.k === 'grp' && itemGroups(e).some((x) => x.key === b.key && x.list.length)) drawGroup(b.key);
+}
+// «Aggiorna da AnimeClick» in un'edizione qualsiasi
+async function acUpdate(e) {
+  const o = S.opere[e.opera] || {};
+  if (!o.animeclick) { autoCovers(); return; }
+  if (canVar(e)) { varSync(); return; }
+  if (isWorld(e)) { runAuto(); return; }
+  if (!isItems(e)) {
+    if (!e.ac) { acMap(true); return; }
+    const job = { k: 'acupd' };
+    UI.sh = job;
+    openSheet('Aggiorna da AnimeClick', '<p class="small">Controllo i volumi usciti su AnimeClick…</p>');
+    try {
+      const r = await api('GET', `/api/ac/${encodeURIComponent(e.opera)}?refresh=1`);
+      const g = r.groups.find((x) => x.prefix === e.ac);
+      if (g?.max > (+e.usciti || 0)) { await put('edizioni', e.id, { ...S.ed[e.id], usciti: g.max }); note(`Su AnimeClick risultano ${g.max} volumi: totale aggiornato.`); }
+      delete PRICES[e.opera]; await fetchPrices(S.ed[e.id]);
+    } catch (err) { if (UI.sh === job) $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p>`; return; }
+    if (UI.sh === job) runAuto();
+    return;
+  }
+  // speciali, film, spin-off: volumi di AnimeClick non ancora in libreria
+  const job = { k: 'acpick' };
+  UI.sh = job;
+  openSheet('Aggiorna da AnimeClick', '<p class="small">Cerco su AnimeClick i volumi che non hai ancora in libreria…</p>');
+  let rows;
+  try { rows = (await api('GET', `/api/ac/${encodeURIComponent(e.opera)}/rows?refresh=1`)).rows; }
+  catch (err) { if (UI.sh === job) $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p>`; return; }
+  const all = eds(e.opera), on = nrm(o.nome);
+  const ids = new Set(all.flatMap((x) => [...(x.items || []).map((i) => String(i.acId || '')), ...(x.exclude || [])]).filter(Boolean));
+  const strip = (t) => nrm(t).replace(on, '').replace(/\b(il|la|lo|i|gli|le|di|del|della)\b/g, '').replace(/\s+/g, ' ').trim();
+  const titles = new Set(all.flatMap((x) => (x.items || []).map((i) => strip(itTitle(i)))));
+  const linked = new Set(all.map((x) => x.ac).filter(Boolean));
+  const maxN = {};
+  for (const r of rows) if (r.n != null && !r.reprint) maxN[r.prefix] = Math.max(maxN[r.prefix] || 0, r.n);
+  // le serie numerate lunghe (o col titolo della serie e basta) sono edizioni normali, non volumi speciali
+  const isRegular = (r) => r.n != null && (maxN[r.prefix] > 6 || nrm(r.prefix) === on);
+  const words = nrm(e.nome).split(' ').filter((w) => w.length > 2 && !['volumi', 'speciali', 'edizione', 'altri'].includes(w));
+  const cands = rows.filter((r) => !r.reprint && !ids.has(r.id) && !(r.n != null && linked.has(r.prefix)) && !isRegular(r) && !/variant|limited|celebration|anniversar/i.test(r.prefix) && !titles.has(strip(r.t)))
+    .map((r) => {
+      let t = r.n != null ? r.prefix : r.t;
+      if (nrm(t).startsWith(on)) t = t.slice(String(o.nome).length).replace(/^[\s\-–:]+/, '') || t;
+      return { ...r, tt: t, nv: r.n != null && maxN[r.prefix] > 1 ? r.n : null, nt: r.n != null && maxN[r.prefix] > 1 ? maxN[r.prefix] : null, pre: words.some((w) => nrm(r.t).includes(w)) };
+    })
+    .sort((a, b) => b.pre - a.pre || a.tt.localeCompare(b.tt) || (a.nv || 0) - (b.nv || 0));
+  job.cands = cands;
+  if (UI.sh !== job) return;
+  $('#shB').innerHTML = cands.length ? `<p>Su AnimeClick ci sono <b>${cands.length}</b> volumi di ${esc(o.nome)} che non hai ancora in nessuna sezione. Spunta quelli da aggiungere a «${esc(e.nome)}».</p><div class="list">${cands.map((c, k) => `<label class="lr"><input type="checkbox" name="acp" value="${k}" ${c.pre ? 'checked' : ''}><span class="lt"><b>${esc(c.tt)}${c.nv ? ' ' + c.nv : ''}</b><span class="mut">${esc(c.t)}${c.cover ? '' : ' · senza copertina'}</span></span></label>`).join('')}</div><p><button class="btn pri" data-a="acadd">Aggiungi i volumi spuntati</button></p><p class="small">Fonte: AnimeClick.it. Quelli che non aggiungi li ritrovi la prossima volta.</p>`
+    : `<p>Hai già in libreria tutti i volumi di ${esc(o.nome)} che ci sono su AnimeClick.</p><p><button class="btn" data-a="autocv">Cerca le copertine che mancano</button></p>`;
+}
+async function acAddPicked(e) {
+  const job = UI.sh;
+  if (job?.k !== 'acpick') return;
+  const picked = [...document.querySelectorAll('input[name=acp]:checked')].map((x) => job.cands[+x.value]).filter(Boolean);
+  if (!picked.length) { note('Spunta almeno un volume'); return; }
+  const items = [...(e.items || [])];
+  let next = Math.max(0, ...items.map((i) => +i.n)) + 1;
+  const added = picked.map((c) => { const it = { n: next++, t: c.tt.slice(0, 120), acId: String(c.id), ed: e.editore || '', isbn: '', ...(c.nv ? { nv: c.nv, nt: c.nt } : {}) }; items.push(it); return it; });
+  await put('edizioni', e.id, { ...e, items });
+  $('#shB').innerHTML = `<p>Aggiunti <b>${added.length}</b> volumi. Scarico le copertine: <b id="apr">0 su ${added.length}</b></p><button class="btn" data-a="astop">Ferma</button>`;
+  job.k = 'acimp'; job.stop = false;
+  let done = 0;
+  for (const it of added) {
+    if (UI.sh !== job || job.stop) break;
+    const id = e.id + '_' + it.n;
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {}); if (r.cover) { S.cover[id] = r.cover; render(); } } catch {}
+    done++;
+    if (UI.sh === job) $('#apr').textContent = `${done} su ${added.length}`;
+  }
+  if (UI.sh === job) $('#shB').innerHTML = `<p>Fatto: ${added.length} volumi aggiunti a «${esc(e.nome)}».</p><button class="btn pri" data-a="close">Chiudi</button>`;
 }
 async function varSync() {
   const e = S.ed[UI.ed], o = S.opere[e.opera] || {};
@@ -1479,6 +1557,8 @@ document.addEventListener('click', async (ev) => {
     case 'pw': formPw(); break;
     case 'news': showNews(); break;
     case 'varsync': varSync(); break;
+    case 'acupd': acUpdate(e); break;
+    case 'acadd': acAddPicked(e); break;
     case 'varvol': drawVarVol(+b.dataset.vol); break;
     case 'wadd': formItem(e, +b.dataset.vol); break;
     case 'grp': drawGroup(b.dataset.key); break;

@@ -401,3 +401,9 @@ export async function hdCover(ctx) {
   }
   return json({ cover: await saveCover(ctx, c, best.mime, best.b64, best.source + ' hd') });
 }
+
+// Tutti i volumi della pagina edizioni (per scegliere cosa aggiungere a un'edizione speciale)
+export async function rowsList(ctx) {
+  const r = await loadRows(ctx, ctx.params.opera, ctx.url.searchParams.get('refresh') === '1');
+  return json({ stale: !!r.stale, rows: r.rows.map(({ id, t, prefix, n, reprint, img }) => ({ id, t, prefix, n, reprint, cover: !!img })) });
+}
