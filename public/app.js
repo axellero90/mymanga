@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.19', date: '2026-12-14', title: 'Leggere ogni serie',
+    groups: [['Lettura', [
+      'In tutte le serie ci sono i pulsanti 🇬🇧 Inglese e 🇮🇹 Italiano. Se manca il link, il pulsante dice «+ aggiungi il link»: lo tocchi, incolli il link di un capitolo qualsiasi (per esempio da One Piece Power) e da lì in poi apre sempre il capitolo da leggere.',
+      'Per l\'inglese basta il link della serie su MANGA Plus: i capitoli li trova l\'app.',
+    ]]],
+  },
+  {
     version: '1.18.3', date: '2026-12-14', title: 'Controllo MANGA Plus',
     groups: [['Lettura', [
       'In «Ho letto fino a…» c\'è scritto se MANGA Plus risponde: se sì il pulsante inglese apre il capitolo, se no la pagina della serie (con il motivo).',
@@ -818,9 +825,10 @@ function readCard(o) {
   const nx = !fin && due > 0 && at ? at + 1 : 0;
   const L = readLinks(o, nx || o.capUltimo || at);
   let go = '';
-  if (!fin && (L.en || L.it)) {
+  if (!fin && (nx || o.capUltimo || at)) {
+    const add = (k, flag, lang) => `<button class="rc-go add" data-a="linkask" data-k="${k}"><span class="rc-fl" aria-hidden="true">${flag}</span><span><b>${lang}</b><small>+ aggiungi link</small></span></button>`;
     const btn = (u, flag, lang, site, direct) => `<a class="rc-go" href="${esc(u)}" target="_blank" rel="noopener"${nx && direct ? ` data-a="mpread" data-n="${nx}"` : ''}><span class="rc-fl" aria-hidden="true">${flag}</span><span><b>${lang}</b><small>${esc(site)}</small></span></a>`;
-    go = `<div class="rc-read"><div class="rc-rh"><span class="rc-k">${nx ? 'Da leggere' : 'Ultimo uscito'}</span><b>Capitolo ${nx || o.capUltimo || at}</b>${o.capData && (!nx || nx === o.capUltimo) ? `<span class="rc-rel">uscito ${relDay(o.capData).toLowerCase()}</span>` : ''}</div><div class="rc-gos">${L.en ? btn(L.en, '🇬🇧', 'Inglese', L.enDirect ? 'MANGA Plus' : 'MANGA Plus · serie', L.enDirect) : ''}${L.it ? btn(L.it, '🇮🇹', 'Italiano', L.site, true) : ''}</div></div>`;
+    go = `<div class="rc-read"><div class="rc-rh"><span class="rc-k">${nx ? 'Da leggere' : 'Ultimo uscito'}</span><b>Capitolo ${nx || o.capUltimo || at}</b>${o.capData && (!nx || nx === o.capUltimo) ? `<span class="rc-rel">uscito ${relDay(o.capData).toLowerCase()}</span>` : ''}</div><div class="rc-gos">${L.en ? btn(L.en, '🇬🇧', 'Inglese', L.enDirect ? 'MANGA Plus' : 'MANGA Plus · serie', L.enDirect) : add('en', '🇬🇧', 'Inglese')}${L.it ? btn(L.it, '🇮🇹', 'Italiano', L.site, true) : add('it', '🇮🇹', 'Italiano')}</div></div>`;
   }
   const cells = [];
   if (o.capUltimo && nx && nx !== o.capUltimo) cells.push(`<div class="rc-cell"><span class="rc-k">Ultimo uscito</span><b>Cap. ${o.capUltimo}</b>${o.capData ? `<span class="rc-rel">${relDay(o.capData)}</span>` : `<span>${esc(o.capFonte || '')}</span>`}</div>`);
@@ -836,6 +844,25 @@ function readCard(o) {
   ${fin ? '' : ok && !fin ? `<div class="rc-a"><p class="rc-wait">${ICON.check}<span>${o.capNext ? 'Sei in pari' : `Sei in pari: il ${(o.capUltimo || 0) + 1} non è ancora uscito`}</span></p>${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>` : `<div class="rc-a"><button class="btn pri" data-a="cap1">${at ? `${ICON.check}Letto il ${nx || at + 1}` : '+1 capitolo'}</button>${p.cap ? '<button class="btn rc-m1" data-a="capm1" aria-label="Un capitolo in meno">−1</button>' : ''}</div>`}
   <button class="rc-l" data-a="readset">Ho letto fino a…<span>${ICON.chev}</span></button>
 </section>`;
+}
+// dal link di un capitolo (…/reader/150) al modello con il numero del capitolo (…/reader/{cap})
+function capTemplate(u) {
+  u = String(u || '').trim();
+  if (!/^https?:\/\//i.test(u) || u.includes('{cap}')) return u;
+  const m = /^(https?:\/\/[^?#]*\/(?:[^/?#]*[-_.])?)(\d+)([^/?#\d]*\/?)([?#].*)?$/i.exec(u);
+  return m && m[1].replace(/^https?:\/\/[^/]+/, '').length > 1 ? m[1] + '{cap}' + m[3] + (m[4] || '') : u;
+}
+function linkForm(o, k) {
+  UI.sh = { k: 'link', op: o.id, lk: k };
+  const it = k === 'it';
+  openSheet((it ? '🇮🇹 Leggi in italiano · ' : '🇬🇧 Leggi in inglese · ') + o.nome, `<form class="fm" id="fLink">
+  ${it ? `<p class="small">Apri <b>${esc(o.nome)}</b> su One Piece Power (o sul sito che usi), entra in un capitolo qualsiasi e copia il link qui: l'app cambierà solo il numero del capitolo.</p>
+  <p><a class="btn" href="https://onepiecepower.net/manga8/lista-manga3" target="_blank" rel="noopener">Cerca la serie su One Piece Power</a></p>
+  <label>Link di un capitolo<input name="u" inputmode="url" autocomplete="off" placeholder="https://onepiecepower.net/manga8/…/150" value="${esc(itLinkOf(o))}"></label>`
+  : `<p class="small">Cerca <b>${esc(o.nome)}</b> su MANGA Plus e copia qui il link della serie (…/titles/numero): l'app troverà da sola i capitoli.</p>
+  <p><a class="btn" href="https://mangaplus.shueisha.co.jp/manga_list/all" target="_blank" rel="noopener">Cerca su MANGA Plus</a></p>
+  <label>Link della serie su MANGA Plus<input name="u" inputmode="url" autocomplete="off" placeholder="https://mangaplus.shueisha.co.jp/titles/…" value="${esc(o.mp || '')}"></label>`}
+  <button class="btn pri">Salva</button></form>`);
 }
 function readForm(o) {
   const p = readPos(o), cv = o.capvol || {};
@@ -1822,6 +1849,7 @@ document.addEventListener('click', async (ev) => {
     case 'capm1': await capStep(S.opere[UI.op], -1); break;
     case 'mpread': { const o = S.opere[UI.op], n = +b.dataset.n || 0; if (n && readPos(o).cap >= n) break; if (await capStep(o, 1) === false) break; note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto: se non lo leggi, tocca −1.`); break; }
     case 'readset': readForm(S.opere[UI.op]); break;
+    case 'linkask': linkForm(S.opere[UI.op], b.dataset.k); break;
     case 'rsync': syncRead(UI.sh?.op || UI.op, null, true); break;
     case 'add-item': formItem(e); break;
     case 'close': closeSheet(); break;
@@ -2022,6 +2050,20 @@ document.addEventListener('submit', async (ev) => {
     put('opere', id, { ...(old || { ordine: Object.keys(S.opere).length + 1 }), nome: d.nome.trim(), autore: d.autore.trim(), jp: num(d.jp), jpStato: d.jpStato.trim(), note: d.note.trim(), animeclick: /^https?:\/\/(?:www\.)?animeclick\.it\/manga\/\d+/.test(d.animeclick.trim()) ? d.animeclick.trim() : '' });
     closeSheet(); UI.op = id; UI.ed = null; render(); scrollTo(0, 0);
     if (!old) acImport(id);
+  }
+  if (f.id === 'fLink') {
+    const o = S.opere[UI.sh.op], u = String(d.u || '').trim();
+    if (u && !/^https?:\/\//i.test(u)) { note('Serve un link che inizia con https://'); return; }
+    if (UI.sh.lk === 'it') {
+      const t = capTemplate(u);
+      await put('opere', o.id, { ...o, itLink: t });
+      closeSheet(); render();
+      note(!t ? 'Link italiano tolto.' : t.includes('{cap}') ? 'Fatto: il pulsante Italiano apre il capitolo da leggere.' : 'Salvato: il link non contiene il numero del capitolo, aprirà sempre quella pagina.');
+    } else {
+      if (u && !/mangaplus\.shueisha\.co\.jp\/titles\/\d+|^\d+$/.test(u)) { note('Serve il link della serie: https://mangaplus.shueisha.co.jp/titles/…'); return; }
+      closeSheet(); syncRead(o.id, { mp: u }, true);
+    }
+    return;
   }
   if (f.id === 'fRead') {
     const o = S.opere[UI.sh.op];
