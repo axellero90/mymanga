@@ -5,6 +5,12 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.13.1', date: '2026-12-14', title: 'Elenco edizioni più pulito',
+    groups: [['Serie', [
+      'Sotto il nome dell\'edizione non c\'è più «1 di 110»: il conteggio resta solo nel riquadro a destra.',
+    ]]],
+  },
+  {
     version: '1.13', date: '2026-12-14', title: 'Edizioni in un colpo d\'occhio',
     groups: [['Serie', [
       'Nuova grafica dell\'elenco delle edizioni: un ventaglio con tre copertine (a colori quelle che hai, in grigio quelle che mancano), il nome, la barra di avanzamento e il conteggio «105/112» in evidenza.',
@@ -747,7 +753,7 @@ function edFan(e) {
 }
 function edRow(e) {
   const p = prog(e), done = p.tot > 0 && p.own >= p.tot;
-  const meta = [e.editore, p.tot ? `${p.own} di ${p.tot}` : '', e.lingua && e.lingua !== 'Italiano' ? e.lingua : ''].filter(Boolean).join(' · ');
+  const meta = [e.editore, e.lingua && e.lingua !== 'Italiano' ? e.lingua : ''].filter(Boolean).join(' · ');
   return `<button class="er2" data-a="ed" data-id="${esc(e.id)}">${edFan(e)}<span class="tx"><b>${esc(e.nome)}</b><span class="small">${esc(meta)}${e.verifica ? ' · <em>da verificare</em>' : ''}</span><span class="bar"><i style="width:${pct(p)}%"></i></span></span><span class="cnt${done ? ' ok' : p.own ? '' : ' zero'}">${done ? ICON.check : ''}${p.own}/${p.tot}</span></button>`;
 }
 
