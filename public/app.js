@@ -5,6 +5,16 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.17', date: '2026-12-14', title: 'Libreria nuova',
+    groups: [['Libreria', [
+      'Le serie non hanno più il riquadro bianco: tre copertine grandi a ventaglio, con sotto un alone dei colori della copertina.',
+      'In alto i numeri hanno le loro icone e all\'apertura salgono contando.',
+      'La barra sotto ogni serie è più spessa, sfumata, e si riempie con un\'animazione; verde quando hai tutto.',
+    ]], ['App', [
+      'Accanto a MyManga c\'è la nuova icona, con il pallino giallo che compare con un piccolo salto.',
+    ]]],
+  },
+  {
     version: '1.16.1', date: '2026-12-14', title: 'Nuova icona',
     groups: [['App', [
       'Nuova icona nello stile delle altre app: tre volumi bianchi su fondo nero con il pallino giallo. Sull\'iPhone, per vederla, togli l\'app dalla schermata Home e aggiungila di nuovo.',
@@ -654,7 +664,7 @@ function seriesCovers(o, k = 3) {
 // per il totale «volumi» delle statistiche: senza variant e volumi nel mondo, come prima
 const progSum = (o) => { let own = 0; for (const e of eds(o.id)) if (e.tipo !== 'mondo' && !isVar(e)) own += prog(e).own; return own; };
 const progOp = (o) => { let own = 0, tot = 0; for (const e of eds(o.id)) { const p = prog(e); own += p.own; tot += p.tot; } return { own, tot }; };
-const progHtml = (p) => `<span class="prog"><span class="bar"><i style="width:${pct(p)}%"></i></span>${p.own}/${p.tot}</span>`;
+const progHtml = (p) => `<span class="prog${p.tot && p.own >= p.tot ? ' full' : ''}"><span class="bar"><i style="width:${pct(p)}%"></i></span><span class="pn"><b>${p.own}</b>/${p.tot}</span></span>`;
 
 function render() {
   if (!loaded) return;
@@ -667,17 +677,35 @@ function render() {
   for (const a of document.querySelectorAll('nav a')) a.setAttribute('aria-current', a.getAttribute('href') === '#' + UI.tab ? 'page' : 'false');
 }
 
+// animazioni della libreria solo la prima volta che si apre, non a ogni aggiornamento
+let homeAnim = true;
+const SICON = {
+  vol: '<svg viewBox="0 0 24 24"><path d="M4 4.5h4v15H4zM10 4.5h4v15h-4zM16.2 5.6l3.4.9-3.6 13.3-3.4-.9"/></svg>',
+  ser: '<svg viewBox="0 0 24 24"><path d="M12 3.5 3.5 8 12 12.5 20.5 8z"/><path d="M3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 20.5 16"/></svg>',
+  read: '<svg viewBox="0 0 24 24"><path d="M3.5 5.5h6a2.5 2.5 0 0 1 2.5 2.5v11.5a2 2 0 0 0-2-2H3.5zM20.5 5.5h-6A2.5 2.5 0 0 0 12 8v11.5a2 2 0 0 1 2-2h6.5z"/></svg>',
+};
+function countUp(root) {
+  for (const b of root.querySelectorAll('[data-count]')) {
+    const to = +b.dataset.count, t0 = performance.now(), d = 900;
+    if (!to || matchMedia('(prefers-reduced-motion: reduce)').matches) continue;
+    const step = (t) => { const k = Math.min(1, (t - t0) / d); b.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+    b.textContent = '0'; requestAnimationFrame(step);
+  }
+}
 function vHome() {
   let tot = 0, ur = 0;
   for (const e of Object.values(S.ed)) for (const n of nums(e)) if (has(e, n)) { tot++; if (!isRead(e, n)) ur++; }
   const q = UI.q.trim().toLowerCase();
   const ops = opsSorted().filter((o) => !q || (o.nome + ' ' + (o.autore || '')).toLowerCase().includes(q));
   const card = (o) => {
-    const cs = seriesCovers(o), p = progOp(o), ne = eds(o.id).length, rp = readPct(o);
-    return `<button class="sc" data-a="op" data-id="${esc(o.id)}"><span class="fan">${cs.length ? cs.map(([e, n]) => coverHtml(e, n)).join('') : blankCover(o.nome)}${rp == null ? '' : `<span class="rpct${rp >= 100 ? ' ok' : ''}">${rp >= 100 ? ICON.check + 'Letto tutto' : 'Letto ' + rp + '%'}</span>`}</span><span><h3>${esc(o.nome)}</h3><span class="mut">${ne} ${ne === 1 ? 'edizione' : 'edizioni'}${o.autore ? ' · ' + esc(o.autore) : ''}</span></span>${progHtml(p)}</button>`;
+    const cs = seriesCovers(o), p = progOp(o), ne = eds(o.id).length, rp = readPct(o), bg = cs.length ? coverOf(...cs[0]) : '';
+    return `<button class="sc" data-a="op" data-id="${esc(o.id)}">${bg ? `<span class="glow" style="background-image:url('${esc(bg)}')"></span>` : ''}<span class="fan">${cs.length ? cs.map(([e, n]) => coverHtml(e, n)).join('') : blankCover(o.nome)}${rp == null ? '' : `<span class="rpct${rp >= 100 ? ' ok' : ''}">${rp >= 100 ? ICON.check + 'Letto tutto' : 'Letto ' + rp + '%'}</span>`}</span><span class="sci"><span><h3>${esc(o.nome)}</h3><span class="mut">${ne} ${ne === 1 ? 'edizione' : 'edizioni'}${o.autore ? ' · ' + esc(o.autore) : ''}</span></span>${progHtml(p)}</span></button>`;
   };
-  return `<div class="stats"><div><b>${tot}</b>volumi</div><div><b>${Object.keys(S.opere).length}</b>serie</div><div><b>${ur}</b>da leggere</div></div>
-  <section class="wrap">${ops.length ? `<div class="ops">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="add" data-a="new-op">+ Nuova serie</button></section>`;
+  const anim = homeAnim ? ' anim' : '';
+  if (homeAnim) { homeAnim = false; setTimeout(() => countUp(document.querySelector('.stats') || document), 0); }
+  const st = (k, n, l) => `<div class="st st-${k}"><i>${SICON[k]}</i><span><b data-count="${n}">${n}</b>${l}</span></div>`;
+  return `<div class="stats${anim}">${st('vol', tot, 'volumi')}${st('ser', Object.keys(S.opere).length, 'serie')}${st('read', ur, 'da leggere')}</div>
+  <section class="wrap">${ops.length ? `<div class="ops lib-ventaglio${anim}">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="add" data-a="new-op">+ Nuova serie</button></section>`;
 }
 
 // punto della pagina di ogni vista (libreria, serie, edizione), per ritrovarlo tornando indietro
