@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.12.2', date: '2026-12-14', title: 'Over 100 Miracle Talk',
+    groups: [['One Piece', ['Aggiunto nei Volumi speciali «Over 100 Miracle Talk» (Gosho Aoyama × Eiichiro Oda, Star Comics), segnato come tuo, con la copertina che hai mandato.']]],
+  },
+  {
     version: '1.12.1', date: '2026-12-14', title: 'Carica da AnimeClick più sicuro',
     groups: [
       ['Correzioni', [
