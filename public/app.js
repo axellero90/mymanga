@@ -5,6 +5,18 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.12.1', date: '2026-12-14', title: 'Carica da AnimeClick più sicuro',
+    groups: [
+      ['Correzioni', [
+        '«Carica da AnimeClick» non rimette più nelle Variant o negli speciali i volumi che hai già in un\'altra sezione (anche se li avevi spostati o tolti), e non crea edizioni nuove con volumi che hai già.',
+        'Dopo un caricamento compare «Annulla ultimo caricamento»: rimette le sezioni esattamente com\'erano prima.',
+      ]],
+      ['Ripara', [
+        'Se nella serie ci sono doppioni lasciati da un caricamento, in cima alla pagina della serie compare un avviso: ti mostra l\'elenco e togli solo quelli che spunti. Le tue sezioni restano come le hai fatte.',
+      ]],
+    ],
+  },
+  {
     version: '1.12', date: '2026-12-14', title: 'Lettura: date dei capitoli e nuova grafica',
     groups: [
       ['Lettura', [
@@ -602,6 +614,27 @@ function relDay(iso) {
 }
 const dayFmt = (iso, time) => new Date(iso).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) });
 const BOOK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>';
+// doppioni lasciati da un caricamento da AnimeClick
+const REP = {};
+async function checkRepair(id) {
+  if (!S.opere[id]?.animeclick) return;
+  try { REP[id] = await api('GET', `/api/ac/${encodeURIComponent(id)}/repair`); if (UI.op === id && !UI.ed) render(); } catch {}
+}
+function repBanner(o) {
+  const r = REP[o.id];
+  if (!r) return '';
+  const n = r.items.length + r.editions.filter((e) => e.doppia).length;
+  if (!n) return '';
+  return `<button class="repb" data-a="repair"><b>Ci sono ${n} doppioni lasciati da AnimeClick</b><span>Volumi rimessi in sezioni dove li avevi tolti o edizioni ripetute. Controlla e togli quelli che vuoi.</span>${ICON.chev}</button>`;
+}
+function drawRepair(o) {
+  const r = REP[o.id];
+  if (!r) return;
+  UI.sh = { k: 'repair', op: o.id };
+  const its = r.items.map((i) => `<label class="lr"><input type="checkbox" name="rpi" value="${esc(i.ed + '_' + i.n)}" checked><span class="lt"><b>${esc(i.t)}</b><span class="mut">in «${esc(i.edNome)}» · ce l'hai già in ${esc(i.uguale)}</span></span></label>`).join('');
+  const eds2 = r.editions.map((e) => `<label class="lr"><input type="checkbox" name="rpe" value="${esc(e.id)}" ${e.doppia ? 'checked' : ''}><span class="lt"><b>${esc(e.nome)}</b><span class="mut">edizione creata da AnimeClick · ${e.usciti} volumi${e.doppia ? ` · ${e.doppi} li hai già in altre sezioni` : ' · nuova'}</span></span></label>`).join('');
+  openSheet('Ripara ' + o.nome, `${its ? `<h3 class="sec" style="margin-top:0">Volumi rimessi in doppio</h3><div class="list">${its}</div>` : ''}${eds2 ? `<h3 class="sec">Edizioni create da AnimeClick</h3><div class="list">${eds2}</div>` : ''}<p class="small">Toglie solo quello che è spuntato. Su questi volumi non avevi segnato niente (posseduto, wishlist, prezzi); quelli tolti AnimeClick non li riproporrà.</p><p><button class="btn pri" data-a="repgo">Togli quelli spuntati</button></p>`);
+}
 function readCard(o) {
   if (!eds(o.id).some((e) => SHARED.includes(e.tipo) && e.lett !== false) && !o.capvol && !o.read) return '';
   const p = readPos(o), cv = o.capvol || {}, last = lastVolCap(o), nv = Object.keys(cv).length;
@@ -613,7 +646,7 @@ function readCard(o) {
     else if (p.cap > last) sub = `Volume ${Math.max(...Object.keys(cv).map(Number))} letto · ${p.cap - last} ${p.cap - last === 1 ? 'capitolo' : 'capitoli'} oltre`;
     else if (p.vol) sub = `Letto fino al volume ${p.vol}`;
   } else if (p.vol) sub = `Letto fino al volume ${p.vol}`;
-  const main = p.cap ? `<span class="rc-k">Sei al capitolo</span><b class="rc-big">${p.cap}</b>` : p.vol ? `<span class="rc-k">Sei al volume</span><b class="rc-big">${p.vol}</b>` : `<span class="rc-k">Non hai ancora segnato niente</span><b class="rc-big rc-0">—</b>`;
+  const main = p.cap ? `<span class="rc-k">Sei al capitolo</span><b class="rc-big">${p.cap}</b>` : p.vol ? `<span class="rc-k">Sei al volume</span><b class="rc-big">${p.vol}</b>` : `<b class="rc-start">Da dove inizi?</b><span class="rc-s">Segna l'ultimo capitolo o volume che hai letto.</span>`;
   const badge = due == null || !at ? '' : due > 0 ? `<div class="rc-badge due"><b>${due}</b><span>da leggere</span></div>` : `<div class="rc-badge ok">${ICON.check}<span>in pari</span></div>`;
   const cells = [];
   if (o.capUltimo) cells.push(`<div class="rc-cell"><span class="rc-k">Ultimo uscito</span><b>Cap. ${o.capUltimo}</b>${o.capData ? `<span class="rc-rel">${relDay(o.capData)}</span><span>${esc(dayFmt(o.capData))}</span>` : `<span>${esc(o.capFonte || '')}</span>`}</div>`);
@@ -670,7 +703,7 @@ function vOp() {
   const bg = cs.length ? coverOf(cs[0][0], cs[0][1]) : '';
   let h = `<section class="hero">${bg ? `<div class="bgi" style="background-image:url('${esc(bg)}')"></div>` : ''}<div class="wrap"><button class="back" data-a="back">${ICON.back}Libreria</button>
   <div class="hgrid">${cs.length ? coverHtml(cs[0][0], cs[0][1]) : blankCover(o.nome)}<div><h2>${esc(o.nome)}</h2><p>${esc(o.autore || '')}</p>${o.jp ? `<p>In Giappone ${esc(o.jp)} volumi${o.jpStato ? ' · ' + esc(o.jpStato) : ''}</p>` : ''}</div></div>
-  ${o.note ? `<p class="small" style="margin-top:12px">${esc(o.note)}</p>` : ''}${readCard(o)}<div class="acts">${es.length ? '' : '<button class="btn pri" data-a="acimport">Carica da AnimeClick</button>'}<button class="btn${es.length ? ' pri' : ''}" data-a="new-ed">+ Edizione</button>${es.length ? '<button class="btn" data-a="acimport">Carica da AnimeClick</button>' : ''}<button class="btn" data-a="edit-op">Modifica serie</button></div></div></section><div class="wrap">`;
+  ${o.note ? `<p class="small" style="margin-top:12px">${esc(o.note)}</p>` : ''}${repBanner(o)}${readCard(o)}<div class="acts">${es.length ? '' : '<button class="btn pri" data-a="acimport">Carica da AnimeClick</button>'}<button class="btn${es.length ? ' pri' : ''}" data-a="new-ed">+ Edizione</button>${es.length ? '<button class="btn" data-a="acimport">Carica da AnimeClick</button>' : ''}<button class="btn" data-a="edit-op">Modifica serie</button>${o.annulla && Date.now() - Date.parse(o.annulla) < 14 * 864e5 ? `<button class="btn" data-a="acundo">${UI.undoAsk ? 'Tocca di nuovo per annullare' : 'Annulla ultimo caricamento'}</button>` : ''}</div></div></section><div class="wrap">`;
   for (const t of TORD) {
     const g = es.filter((e) => e.tipo === t);
     if (g.length) h += `<h3 class="sec">${TIPI[t]}</h3><div class="eds">${g.map(edRow).join('')}</div>`;
@@ -837,7 +870,8 @@ function itemKey(t, n, serie) {
 function sameKey(a, b) {
   if ((a.num || 1) !== (b.num || 1) || !a.words.size || !b.words.size) return false;
   const [x, y] = a.words.size <= b.words.size ? [a.words, b.words] : [b.words, a.words];
-  return [...x].every((w) => y.has(w));
+  // uguali, oppure il più corto ha almeno due parole tutte nell'altro ("Blue" non è "Blue Deep")
+  return [...x].every((w) => y.has(w)) && (x.size === y.size || x.size >= 2);
 }
 // doppioni nati da «Aggiorna da AnimeClick»: tiene il volume scritto da te e gli passa il collegamento
 async function mergeDupes(e) {
@@ -1276,7 +1310,8 @@ async function acImport(opId, url) {
     }
   }
   syncRead(opId, null, false);
-  if (UI.sh === job) $('#shB').innerHTML = `${head}${todo.length ? `<p>Copertine scaricate: ${got}${got < todo.length ? ` su ${todo.length} (le altre puoi cercarle dal volume)` : ''}.</p>` : ''}<p class="small">Fonte: AnimeClick.it. Premi di nuovo «Carica da AnimeClick» quando esce qualcosa di nuovo.</p><button class="btn pri" data-a="close">Chiudi</button>`;
+  if (UI.sh === job) $('#shB').innerHTML = `${head}${todo.length ? `<p>Copertine scaricate: ${got}${got < todo.length ? ` su ${todo.length} (le altre puoi cercarle dal volume)` : ''}.</p>` : ''}<p class="small">Fonte: AnimeClick.it. Premi di nuovo «Carica da AnimeClick» quando esce qualcosa di nuovo.</p><p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-a="close">Chiudi</button>${r.undo ? '<button class="btn" data-a="acundo">Annulla questo caricamento</button>' : ''}</p>`;
+  checkRepair(opId);
 }
 async function runAuto(onlyGoogle) {
   const e = S.ed[UI.ed];
@@ -1556,7 +1591,7 @@ document.addEventListener('click', async (ev) => {
   const a = b.dataset.a, e = S.ed[UI.ed];
   switch (a) {
     case 'retry': boot(); break;
-    case 'op': saveScroll(); UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); break;
+    case 'op': saveScroll(); UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); checkRepair(UI.op); break;
     case 'ed': saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); fetchPrices(S.ed[UI.ed]); mergeDupes(S.ed[UI.ed]); break;
     case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); if (b.dataset.n) { UI.sh = { k: 'vol', n: +b.dataset.n }; drawVol(); } break; }
     case 'back': goBack(); break;
@@ -1576,6 +1611,22 @@ document.addEventListener('click', async (ev) => {
     case 'edit-op': UI.del = false; formOp(S.opere[UI.op]); break;
     case 'new-op': formOp(null); break;
     case 'acimport': acImport(UI.op); break;
+    case 'repair': drawRepair(S.opere[UI.op]); break;
+    case 'repgo': {
+      const id = UI.sh?.op, items = [...document.querySelectorAll('input[name=rpi]:checked')].map((x) => x.value), editions = [...document.querySelectorAll('input[name=rpe]:checked')].map((x) => x.value);
+      if (!items.length && !editions.length) { note('Non hai spuntato niente'); break; }
+      try { const r = await api('POST', `/api/ac/${encodeURIComponent(id)}/repair`, { items, editions }); await load(); delete REP[id]; closeSheet(); render(); checkRepair(id); note(`Fatto: tolti ${r.volumi} volumi${r.edizioni ? ` e ${r.edizioni} edizioni` : ''}.`); }
+      catch (err) { note(err.message); }
+      break;
+    }
+    case 'acundo': {
+      if (!UI.undoAsk) { UI.undoAsk = true; b.textContent = 'Tocca di nuovo per annullare'; render(); setTimeout(() => { UI.undoAsk = false; render(); }, 5000); break; }
+      if (!$('#sheet').hidden) closeSheet();
+      UI.undoAsk = false;
+      try { const r = await api('POST', `/api/ac/${encodeURIComponent(UI.op)}/undo`, {}); await load(); delete REP[UI.op]; render(); checkRepair(UI.op); note(`Annullato: ${r.ripristinate} sezioni rimesse com'erano${r.tolte ? `, ${r.tolte} edizioni nuove tolte` : ''}.`); }
+      catch (err) { note(err.message); }
+      break;
+    }
     case 'cap1': { const o = S.opere[UI.op]; await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto.`); break; }
     case 'capm1': await capStep(S.opere[UI.op], -1); break;
     case 'mpread': { const o = S.opere[UI.op]; await capStep(o, 1); note(`Cap. ${readPos(S.opere[UI.op]).cap} segnato come letto: se non lo leggi, tocca −1.`); break; }

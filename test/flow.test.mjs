@@ -227,6 +227,36 @@ await step('nuova serie: la trova su AnimeClick e crea edizioni, variant e speci
   ok(await me('POST', '/api/ac/boh-1/import', { url: 'https://www.animeclick.it/manga/32313/sousou-no-frieren/edizioni' }));
   assert.ok((await all()).edizioni.some((e) => e.opera === 'boh-1' && e.nome === 'Edizione regolare' && e.usciti === 14));
   ok(await me('DELETE', '/api/doc/opere/boh-1'));
+  // le tue modifiche restano: un volume spostato in un'altra sezione o tolto non torna con un nuovo caricamento
+  d = await all();
+  const ed = (id) => d.edizioni.find((x) => x.id === id);
+  const varE = d.edizioni.find((x) => x.opera === 'frieren-ab12c' && x.tipo === 'variant');
+  const specE = d.edizioni.find((x) => x.opera === 'frieren-ab12c' && x.tipo === 'speciale');
+  const moved = varE.items.find((i) => i.t === 'Variant');
+  ok(await me('PUT', '/api/doc/edizioni/frieren-mie', { opera: 'frieren-ab12c', nome: 'Le mie variant', tipo: 'speciale', items: [{ ...moved, n: 1 }] }));
+  ok(await me('PUT', `/api/doc/edizioni/${varE.id}`, { ...varE, items: varE.items.filter((i) => i !== moved && i.t !== 'Edizione deluxe') }));
+  ok(await me('PUT', `/api/doc/edizioni/${specE.id}`, { ...specE, items: specE.items.filter((i) => i.t !== 'Art Works'), exclude: [specE.items.find((i) => i.t === 'Art Works').acId] }));
+  const r3 = ok(await me('POST', '/api/ac/frieren-ab12c/import', {}));
+  d = await all();
+  assert.deepEqual(ed(varE.id).items.map((i) => i.t).sort(), ['Edizione deluxe', 'Variant Popstore'], 'torna solo quello tolto senza escluderlo, non quello spostato');
+  assert.ok(!ed(specE.id).items.some((i) => i.t === 'Art Works'), 'escluso: non torna');
+  assert.equal(ed('frieren-mie').items.length, 1);
+  assert.equal(r3.undo, true);
+  // annulla: le sezioni tornano com'erano prima del caricamento
+  ok(await me('POST', '/api/ac/frieren-ab12c/undo', {}));
+  d = await all();
+  assert.deepEqual(ed(varE.id).items.map((i) => i.t), ['Variant Popstore']);
+  assert.ok(!d.opere.find((o) => o.id === 'frieren-ab12c').annulla);
+  assert.equal((await me('POST', '/api/ac/frieren-ab12c/undo', {})).status, 404);
+  // ripara: un doppione lasciato da un vecchio caricamento (lo stesso volume in Variant e nella tua sezione)
+  ok(await me('PUT', `/api/doc/edizioni/${varE.id}`, { ...ed(varE.id), items: [...ed(varE.id).items, { ...moved, n: 50 }] }));
+  const plan = ok(await me('GET', '/api/ac/frieren-ab12c/repair'));
+  assert.deepEqual(plan.items.map((i) => [i.ed, i.n]), [[varE.id, 50]], 'propone di togliere quello in Variant, non il tuo');
+  ok(await me('POST', '/api/ac/frieren-ab12c/repair', { items: [varE.id + '_50', 'frieren-mie_1'], editions: [] }));
+  d = await all();
+  assert.ok(!ed(varE.id).items.some((i) => i.n === 50));
+  assert.equal(ed('frieren-mie').items.length, 1, 'quello non proposto non si tocca');
+  assert.ok(ed(varE.id).exclude.includes(moved.acId));
   ok(await me('DELETE', '/api/doc/opere/frieren-ab12c'));
 });
 

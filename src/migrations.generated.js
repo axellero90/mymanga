@@ -71,5 +71,9 @@ export default [
  {
   "name": "0018_volumi_nel_mondo.sql",
   "sql": "-- MyManga — «Volume 1 nel mondo» diventa «Volumi nel mondo»; gli elementi senza numero sono il volume 1\nUPDATE edizioni SET data = json_set(data, '$.nome', 'Volumi nel mondo') WHERE json_extract(data, '$.tipo') = 'mondo' AND json_extract(data, '$.nome') = 'Volume 1 nel mondo';\nUPDATE edizioni SET data = json_set(data, '$.items', json((SELECT json_group_array(json(CASE WHEN json_extract(value, '$.vol') IS NULL THEN json_set(value, '$.vol', 1) ELSE value END)) FROM json_each(edizioni.data, '$.items'))))\nWHERE json_extract(data, '$.tipo') = 'mondo' AND json_array_length(json_extract(data, '$.items')) > 0;\n"
+ },
+ {
+  "name": "0019_annulla_caricamento.sql",
+  "sql": "-- MyManga — copia delle edizioni prima di «Carica da AnimeClick», per poterlo annullare\nCREATE TABLE IF NOT EXISTS import_undo (\n  opera TEXT PRIMARY KEY,\n  data TEXT NOT NULL,\n  at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n"
  }
 ];

@@ -230,6 +230,24 @@ export function pickWork(results, name) {
   return results.filter((r) => r.kind === 'manga').map((r) => ({ r, s: sc(r) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0]?.r || null;
 }
 
+// stesso volume scritto in due modi: stesso numero e parole che lo distinguono contenute l'una nell'altra
+const STOPW = new Set(['il', 'la', 'lo', 'i', 'gli', 'le', 'l', 'di', 'del', 'della', 'dei', 'e', 'the', 'of', 'film', 'movie', 'anime', 'comics', 'comic', 'vol', 'volume', 'edizione', 'manga']);
+const baseT = (t) => String(t || '').replace(/[\s.,:–-]*(?:vol(?:ume)?\.?|n\.|nr\.?|#)?\s*\d{1,4}\s*$/i, '').trim() || String(t || '');
+const itemTitle = (i) => (i && +i.nv ? `${baseT(i.t)} ${+i.nv}` : String(i?.t || ''));
+export function itemKey(t, n, serie) {
+  const sw = new Set(norm(serie).split(' '));
+  let num = n != null && n !== '' ? +n : null;
+  const m = /(\d{1,4})\s*$/.exec(norm(t));
+  if (num == null && m) num = +m[1];
+  return { num, words: new Set(norm(t).replace(/\d{1,4}\s*$/, '').split(' ').filter((w) => w && !STOPW.has(w) && !sw.has(w))) };
+}
+export function sameKey(a, b) {
+  if ((a.num || 1) !== (b.num || 1) || !a.words.size || !b.words.size) return false;
+  const [x, y] = a.words.size <= b.words.size ? [a.words, b.words] : [b.words, a.words];
+  // uguali, oppure il più corto ha almeno due parole tutte nell'altro ("Blue" non è "Blue Deep")
+  return [...x].every((w) => y.has(w)) && (x.size === y.size || x.size >= 2);
+}
+
 export async function importSeries(ctx) {
   const operaId = checkId(ctx.params.opera, 'Serie');
   const body = await readJson(ctx.req).catch(() => ({}));
@@ -265,6 +283,14 @@ export async function importSeries(ctx) {
   // 3. edizioni esistenti della serie
   const eds = (await ctx.db.prepare('SELECT id, data FROM edizioni WHERE opera = ?').bind(operaId).all()).results.map((r) => ({ ...JSON.parse(r.data), id: r.id }));
   let ordine = Math.max(0, ...eds.map((e) => +e.ordine || 0));
+  const before = new Map(eds.map((e) => [e.id, JSON.parse(JSON.stringify(e))]));
+  // tutto quello che la serie ha già, in qualsiasi sezione: non va mai riaggiunto (anche se l'hai spostato o tolto)
+  const known = { ids: new Set(), keys: [] };
+  for (const e of eds) {
+    for (const x of e.exclude || []) known.ids.add(String(x));
+    for (const i of e.items || []) { if (i.acId) known.ids.add(String(i.acId)); known.keys.push(itemKey(itemTitle(i), i.nv ?? (e.tipo === 'variant' ? i.vol : null), op.nome)); }
+  }
+  const isKnown = (id, t, n) => known.ids.has(String(id)) || known.keys.some((k) => sameKey(k, itemKey(t, n, op.nome)));
   const save = new Map();
   const touch = (e) => save.set(e.id, e);
   const baseEd = (id, nome, tipo, extra = {}) => ({ id, opera: operaId, nome, tipo, editore: info.editore, lingua: 'Italiano', usciti: 0, previsti: null, stato: '', colore: '#8a8a8a', note: '', verifica: false, ac: '', ordine: ++ordine, items: [], ...extra });
@@ -294,6 +320,7 @@ export async function importSeries(ctx) {
       if (JSON.stringify(up) !== JSON.stringify(e)) { touch(up); updated.push(up.nome); }
       continue;
     }
+    if (!main && before.size && g.list.some((r) => isKnown(r.id, deTitle(g.prefix, title) || g.prefix, r.n))) continue;
     const nome = main ? 'Edizione regolare' : deTitle(g.prefix, title) || g.prefix;
     const ne = baseEd(sid(main ? 'ac-main' : 'ac-' + g.prefix), nome, 'regolare', { ac: g.prefix, usciti: g.max, stato: main ? info.statoIt : '' });
     touch(ne); eds.push(ne); created.push(ne.nome);
@@ -308,7 +335,7 @@ export async function importSeries(ctx) {
     const items = [...(e.items || [])];
     let next = Math.max(0, ...items.map((i) => +i.n)) + 1, added = 0;
     for (const r of varRows.sort((a, b) => a.n - b.n)) {
-      if (items.some((i) => String(i.acId) === r.id) || (e.exclude || []).includes(r.id)) continue;
+      if (items.some((i) => String(i.acId) === r.id) || (e.exclude || []).includes(r.id) || known.ids.has(r.id)) continue;
       items.push({ n: next++, t: deTitle(r.prefix, title) || 'Variant', vol: r.n, acId: r.id, ed: '', isbn: '' });
       added++;
     }
@@ -334,7 +361,7 @@ export async function importSeries(ctx) {
     const items = [...(e.items || [])];
     let next = Math.max(0, ...items.map((i) => +i.n)) + 1, added = 0;
     for (const s of spec) {
-      if (items.some((i) => String(i.acId) === s.id || norm(i.t) === norm(s.t)) || (e.exclude || []).includes(s.id)) continue;
+      if (items.some((i) => String(i.acId) === s.id || norm(i.t) === norm(s.t)) || (e.exclude || []).includes(s.id) || isKnown(s.id, s.t, null)) continue;
       items.push({ n: next++, t: s.t.slice(0, 120), acId: s.id, ed: info.editore || '', isbn: '' });
       added++;
     }
@@ -355,8 +382,14 @@ export async function importSeries(ctx) {
     stmts.push(ctx.db.prepare(`INSERT INTO edizioni (id, opera, data, updated_at) VALUES (?,?,?, datetime('now'))
       ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`).bind(id, operaId, JSON.stringify(d)));
   }
+  // copia per «Annulla»: le edizioni com'erano prima e quelle nuove da togliere
+  if (save.size) {
+    const undo = { before: [...save.keys()].filter((id) => before.has(id)).map((id) => before.get(id)), created: [...save.keys()].filter((id) => !before.has(id)), op: { ...op } };
+    stmts.push(ctx.db.prepare("INSERT INTO import_undo (opera, data, at) VALUES (?,?, datetime('now')) ON CONFLICT(opera) DO UPDATE SET data = excluded.data, at = excluded.at").bind(operaId, JSON.stringify(undo)));
+    stmts[0] = ctx.db.prepare("UPDATE opere SET data = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify({ ...opUp, annulla: new Date().toISOString() }), operaId);
+  }
   await ctx.db.batch(stmts);
-  return json({ url, title, related: related.map((r) => r.title), created, updated, editions: [...save.keys()] });
+  return json({ url, title, related: related.map((r) => r.title), created, updated, editions: [...save.keys()], undo: save.size > 0 });
 }
 
 // Prezzi di copertina dei volumi (dalla stessa pagina edizioni, con la copia salvata)
@@ -406,4 +439,83 @@ export async function hdCover(ctx) {
 export async function rowsList(ctx) {
   const r = await loadRows(ctx, ctx.params.opera, ctx.url.searchParams.get('refresh') === '1');
   return json({ stale: !!r.stale, rows: r.rows.map(({ id, t, prefix, n, reprint, img }) => ({ id, t, prefix, n, reprint, cover: !!img })) });
+}
+
+// Annulla l'ultimo «Carica da AnimeClick» della serie: rimette le edizioni com'erano e toglie quelle create
+export async function undoImport(ctx) {
+  const operaId = checkId(ctx.params.opera, 'Serie');
+  const r = await ctx.db.prepare('SELECT data FROM import_undo WHERE opera = ?').bind(operaId).first('data');
+  if (!r) throw notFound('Non c\'è un caricamento da annullare');
+  const u = JSON.parse(r), db = ctx.db, stmts = [];
+  for (const e of u.before || []) { const { id, ...d } = e; stmts.push(db.prepare("UPDATE edizioni SET data = ?, updated_at = datetime('now') WHERE id = ? AND opera = ?").bind(JSON.stringify(d), id, operaId)); }
+  for (const id of u.created || []) stmts.push(db.prepare('DELETE FROM copie WHERE ed = ?').bind(id), db.prepare('DELETE FROM covers WHERE ed = ?').bind(id), db.prepare('DELETE FROM edizioni WHERE id = ? AND opera = ?').bind(id, operaId));
+  stmts.push(db.prepare("UPDATE opere SET data = json_remove(data, '$.annulla'), updated_at = datetime('now') WHERE id = ?").bind(operaId));
+  stmts.push(db.prepare('DELETE FROM import_undo WHERE opera = ?').bind(operaId));
+  await db.batch(stmts);
+  return json({ ok: true, ripristinate: (u.before || []).length, tolte: (u.created || []).length });
+}
+
+// Ripara: trova i volumi rimessi in doppio da un caricamento (stesso volume in un'altra sezione) e le edizioni create
+// da AnimeClick che ripetono volumi che hai già. GET = anteprima, POST = toglie solo quello che hai confermato.
+async function repairPlan(ctx, operaId) {
+  const op = JSON.parse((await ctx.db.prepare('SELECT data FROM opere WHERE id = ?').bind(operaId).first('data')) || 'null');
+  if (!op) throw notFound('Serie non trovata');
+  const eds = (await ctx.db.prepare('SELECT id, data FROM edizioni WHERE opera = ?').bind(operaId).all()).results.map((r) => ({ ...JSON.parse(r.data), id: r.id }));
+  const copies = (await ctx.db.prepare('SELECT ed, data FROM copie WHERE ed IN (SELECT id FROM edizioni WHERE opera = ?)').bind(operaId).all()).results.map((r) => ({ ed: r.ed, ...JSON.parse(r.data) }));
+  const mine = (ed, n) => copies.some((c) => c.ed === ed && +c.n === +n && (c.own || c.wish || c.prezzo || c.letto));
+  // le sezioni dove il caricamento aggiunge: la prima variant e la prima di speciali
+  const tVar = eds.find((e) => e.tipo === 'variant')?.id, tSpec = eds.find((e) => e.tipo === 'speciale')?.id;
+  const all = eds.flatMap((e) => (e.items || []).map((i) => ({ e, i, k: itemKey(itemTitle(i), i.nv ?? (e.tipo === 'variant' ? i.vol : null), op.nome) })));
+  const items = [], gone = new Set(), key = (x) => x.e.id + '_' + x.i.n;
+  const isT = (x) => x.e.id === tVar || x.e.id === tSpec;
+  for (const a of all) {
+    if (!a.i.acId || mine(a.e.id, a.i.n) || gone.has(key(a))) continue;
+    const twin = all.find((b) => {
+      if (b === a || gone.has(key(b))) return false;
+      const same = (b.i.acId && String(b.i.acId) === String(a.i.acId)) || sameKey(a.k, b.k);
+      if (!same) return false;
+      if (b.e.id === a.e.id) return !b.i.acId || +b.i.n < +a.i.n; // nella stessa sezione: resta il tuo, o il primo arrivato
+      if (!isT(a)) return false; // il doppione si toglie solo dove aggiunge il caricamento
+      return !isT(b) || mine(b.e.id, b.i.n) || +b.i.n < +a.i.n;
+    });
+    if (!twin) continue;
+    gone.add(key(a));
+    items.push({ ed: a.e.id, edNome: a.e.nome, n: +a.i.n, t: itemTitle(a.i) + (a.i.vol ? ` (vol. ${a.i.vol})` : ''), uguale: `${twin.e.nome} · ${itemTitle(twin.i)}` });
+  }
+  // edizioni create dal caricamento (id della serie + "-ac-"), senza niente di tuo
+  const editions = eds.filter((e) => e.id.startsWith(operaId + '-ac-') && e.id !== operaId + '-ac-main' && !copies.some((c) => c.ed === e.id && (c.own || c.wish)))
+    .map((e) => {
+      const others = all.filter((x) => x.e.id !== e.id);
+      const vols = Math.min(+e.usciti || 0, 300);
+      let doppi = 0;
+      for (let k = 1; k <= vols; k++) { const kk = itemKey(`${e.nome} ${k}`, k, op.nome); if (others.some((x) => sameKey(kk, x.k))) doppi++; }
+      return { id: e.id, nome: e.nome, usciti: vols, doppia: doppi > 0, doppi };
+    });
+  return { items, editions };
+}
+export async function repairPreview(ctx) {
+  return json(await repairPlan(ctx, checkId(ctx.params.opera, 'Serie')));
+}
+export async function repairApply(ctx) {
+  const operaId = checkId(ctx.params.opera, 'Serie');
+  const b = await readJson(ctx.req);
+  const plan = await repairPlan(ctx, operaId);
+  const okEd = new Set(plan.editions.map((e) => e.id)), okIt = new Set(plan.items.map((i) => i.ed + '_' + i.n));
+  const wantEd = (b.editions || []).filter((id) => okEd.has(id));
+  const wantIt = (b.items || []).map(String).filter((k) => okIt.has(k));
+  const db = ctx.db, stmts = [];
+  for (const id of wantEd) stmts.push(db.prepare('DELETE FROM copie WHERE ed = ?').bind(id), db.prepare('DELETE FROM covers WHERE ed = ?').bind(id), db.prepare('DELETE FROM edizioni WHERE id = ?').bind(id));
+  const byEd = new Map();
+  for (const k of wantIt) { const i = k.lastIndexOf('_'); const ed = k.slice(0, i), n = +k.slice(i + 1); if (wantEd.includes(ed)) continue; (byEd.get(ed) || byEd.set(ed, []).get(ed)).push(n); }
+  for (const [ed, ns] of byEd) {
+    const d = JSON.parse(await db.prepare('SELECT data FROM edizioni WHERE id = ?').bind(ed).first('data'));
+    const gone = d.items.filter((i) => ns.includes(+i.n));
+    d.items = d.items.filter((i) => !ns.includes(+i.n));
+    // non riproporli più da AnimeClick in questa sezione
+    d.exclude = [...new Set([...(d.exclude || []), ...gone.map((i) => String(i.acId)).filter(Boolean)])];
+    stmts.push(db.prepare("UPDATE edizioni SET data = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(d), ed));
+    for (const n of ns) stmts.push(db.prepare('DELETE FROM covers WHERE id = ?').bind(ed + '_' + n), db.prepare("DELETE FROM copie WHERE ed = ? AND json_extract(data, '$.n') = ?").bind(ed, n));
+  }
+  if (stmts.length) await db.batch(stmts);
+  return json({ ok: true, edizioni: wantEd.length, volumi: wantIt.length });
 }
