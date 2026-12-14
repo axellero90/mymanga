@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.15', date: '2026-12-14', title: 'Conteggio delle serie',
+    groups: [['Libreria', [
+      'Il conteggio sotto ogni serie ora è sui volumi della serie (per Kaiju n.8: 16), non sulla somma delle edizioni.',
+      'Conta ogni volume che hai in qualsiasi edizione: una variant, un\'edizione da edicola o il volume 1 in un\'altra lingua valgono come quel volume. Se hai lo stesso numero in più edizioni conta una volta sola.',
+      'Stesso conteggio nel Completamento delle statistiche.',
+    ]]],
+  },
+  {
     version: '1.14', date: '2026-12-14', title: 'Letto tutto',
     groups: [['Lettura', [
       'Se una serie è conclusa e hai letto l\'ultimo volume, la scheda Lettura mostra «16/16» con il badge verde «letto tutto», senza i pulsanti dei capitoli. Anche nelle statistiche compare «letto tutto».',
@@ -618,7 +626,18 @@ function seriesCovers(o, k = 3) {
   }
   return out;
 }
-const progOp = (o) => { let own = 0, tot = 0; for (const e of eds(o.id)) { if (e.tipo === 'mondo' || isVar(e)) continue; const p = prog(e); own += p.own; tot += p.tot; } return { own, tot }; };
+// volumi delle edizioni sommati (per il totale dei volumi nelle statistiche)
+const progSum = (o) => { let own = 0, tot = 0; for (const e of eds(o.id)) { if (e.tipo === 'mondo' || isVar(e)) continue; const p = prog(e); own += p.own; tot += p.tot; } return { own, tot }; };
+// volumi della serie: totale = volumi usciti della serie; posseduti = numeri che hai in qualsiasi edizione (variant e volumi nel mondo compresi)
+const serVols = (e, n) => { if (!SHARED.includes(e.tipo)) return []; if (byVol(e)) { const i = itemOf(e, n); return i ? itemVols(e, i) : []; } return [n]; };
+function progOp(o) {
+  const es = eds(o.id), main = es.filter((e) => e.tipo === 'regolare' || e.tipo === 'edicola');
+  const tot = Math.max(+o.jp || 0, 0, ...main.map((e) => prog(e).tot));
+  if (!tot) return progSum(o);
+  const got = new Set();
+  for (const e of es) for (const n of nums(e)) if (has(e, n)) for (const v of serVols(e, n)) if (v >= 1 && v <= tot) got.add(v);
+  return { own: got.size, tot };
+}
 const progHtml = (p) => `<span class="prog"><span class="bar"><i style="width:${pct(p)}%"></i></span>${p.own}/${p.tot}</span>`;
 
 function render() {
@@ -1098,7 +1117,7 @@ function valueStats(sp, li, va, nva, gain) {
 function vStat() {
   let vol = 0, cop = 0, sp = 0, rd = 0, ur = 0;
   const yr = {}, per = [];
-  for (const o of opsSorted()) { const p = progOp(o); vol += p.own; per.push({ o, ...p }); }
+  for (const o of opsSorted()) { vol += progSum(o).own; per.push({ o, ...progOp(o) }); }
   let li = 0, va = 0, nva = 0;
   const gain = [];
   for (const c of Object.values(S.copie)) if (c.own) { const k = qty(c); cop += k; const pr = (+c.prezzo || 0) * k; sp += pr; li += listOf(c) * k; if (+c.valore) { va += +c.valore * k; nva++; if (+c.prezzo && +c.valore > +c.prezzo) gain.push(c); } else va += (listOf(c) || +c.prezzo || 0) * k; (S.ed[c.ed] ? isRead(S.ed[c.ed], c.n) : c.letto) ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
