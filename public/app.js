@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.10.1', date: '2026-12-14', title: 'Prezzi con la virgola',
+    groups: [['Correzioni', ['Nei prezzi (listino, acquisto, valore) ora puoi scrivere i decimali con la virgola, come 6,50.']]],
+  },
+  {
     version: '1.10', date: '2026-12-14', title: 'Listino, acquisto e valore',
     groups: [
       ['Volume', [
@@ -428,6 +432,9 @@ function del(col, id) {
     .catch((e) => { note('Eliminazione non riuscita: ' + e.message); refresh(); });
   return pend[p];
 }
+// importi con la virgola, come si scrivono in Italia
+const money = (v) => (v == null || v === '' ? '' : String(v).replace('.', ','));
+const parseMoney = (t) => { const x = String(t || '').trim().replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); return x === '' || !isFinite(+x) ? null : Math.round(+x * 100) / 100; };
 const qty = (c) => Math.max(1, Math.floor(+c.q || 1));
 // prezzo di listino di una copia: quello scritto da te, altrimenti quello di AnimeClick (solo per la versione regolare)
 const listOf = (c) => +c.listino || (c.v === 'Regolare' ? +S.ed[c.ed]?.listini?.[c.n] || 0 : 0);
@@ -920,7 +927,7 @@ function drawVol() {
     const c = S.copie[cid(e.id, n, v)] || {};
     const known = v === 'Regolare' || (e.extra || []).some((x) => +x.n === n && x.v === v);
     h += `<section class="ver" data-v="${esc(v)}"><div class="vh"><b>${esc(v === 'Regolare' ? 'Versione regolare' : v)}</b><label class="ck2"><input type="checkbox" data-f="own" ${c.own ? 'checked' : ''}> Ce l'ho</label>${c.own ? (rv ? '' : `<label class="ck2"><input type="checkbox" data-f="letto" ${c.letto ? 'checked' : ''}> Letto</label>`) : `<label class="ck2"><input type="checkbox" data-f="wish" ${c.wish ? 'checked' : ''}> Lo voglio</label>`}</div>
-    ${c.own ? `<div class="fl"><label>Copie<input data-f="q" type="number" inputmode="numeric" min="1" max="99" step="1" value="${qty(c)}"></label><label>Prezzo di listino (€)<input data-f="listino" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.listino ?? '')}" placeholder="${v === 'Regolare' && e.listini?.[n] ? esc(String(e.listini[n]).replace('.', ',')) : '—'}"></label><label>Prezzo di acquisto (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Valore attuale (€)<input data-f="valore" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.valore ?? '')}" placeholder="—"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
+    ${c.own ? `<div class="fl"><label>Copie<input data-f="q" type="number" inputmode="numeric" min="1" max="99" step="1" value="${qty(c)}"></label><label>Prezzo di listino (€)<input data-f="listino" type="text" inputmode="decimal" autocomplete="off" value="${esc(money(c.listino))}" placeholder="${v === 'Regolare' && e.listini?.[n] ? esc(String(e.listini[n]).replace('.', ',')) : '—'}"></label><label>Prezzo di acquisto (€)<input data-f="prezzo" type="text" inputmode="decimal" autocomplete="off" value="${esc(money(c.prezzo))}"></label><label>Valore attuale (€)<input data-f="valore" type="text" inputmode="decimal" autocomplete="off" value="${esc(money(c.valore))}" placeholder="—"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
   }
   h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
   if (it) {
@@ -1480,8 +1487,10 @@ document.addEventListener('change', async (ev) => {
   const v = sec.dataset.v;
   if (f === 'own' || f === 'wish' || f === 'letto') { await setCopy(e, n, v, { [f]: t.checked }); drawVol(); return; }
   if (f === 'q') { const k = Math.min(99, Math.max(1, Math.floor(+t.value || 1))); t.value = k; await setCopy(e, n, v, { q: k > 1 ? k : null }); render(); return; }
-  const money = f === 'prezzo' || f === 'listino' || f === 'valore';
-  setCopy(e, n, v, { [f]: money ? (t.value === '' ? null : Math.round(+String(t.value).replace(',', '.') * 100) / 100) : t.value.trim(), ...(f === 'valore' ? { valoreAgg: t.value === '' ? null : new Date().toISOString().slice(0, 10) } : {}) });
+  const isMoney = f === 'prezzo' || f === 'listino' || f === 'valore';
+  const val = isMoney ? parseMoney(t.value) : t.value.trim();
+  if (isMoney) t.value = money(val);
+  setCopy(e, n, v, { [f]: val, ...(f === 'valore' ? { valoreAgg: val == null ? null : new Date().toISOString().slice(0, 10) } : {}) });
 });
 
 document.addEventListener('submit', async (ev) => {
