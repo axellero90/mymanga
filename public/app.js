@@ -5,6 +5,12 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.18.2', date: '2026-12-14', title: 'Pulsante inglese',
+    groups: [['Correzioni', [
+      'Il pulsante 🇬🇧 Inglese di One Piece non compariva: le serie non si riaggiornavano con le novità della 1.18. Ora si aggiornano da sole all\'apertura e One Piece è sempre collegato a MANGA Plus.',
+    ]]],
+  },
+  {
     version: '1.18.1', date: '2026-12-14', title: 'Capitoli usciti e link italiano',
     groups: [['Lettura', [
       'Il pulsante 🇮🇹 Italiano di One Piece apre il capitolo giusto su onepiecepower.net.',
@@ -574,7 +580,9 @@ function capStep(o, d) {
   if (d > 0 && base + d > capMax(o)) { note(`Il capitolo ${base + d} non è ancora uscito: l'ultimo è il ${o.capUltimo}.`); return Promise.resolve(false); }
   return setRead(o, { vol: d < 0 ? Math.min(+o.read?.vol || 0, p.vol) : o.read?.vol, cap: Math.max(0, base + d) });
 }
-const mpUrl = (o) => { const id = /titles\/(\d+)/.exec(o?.mp || '')?.[1] || (/^\d+$/.test(o?.mp || '') ? o.mp : ''); return id ? 'https://mangaplus.shueisha.co.jp/titles/' + id : ''; };
+// serie note su MANGA Plus, se il collegamento non c'è ancora
+const MP_KNOWN = { 'one piece': '100020' };
+const mpUrl = (o) => { const id = /titles\/(\d+)/.exec(o?.mp || '')?.[1] || (/^\d+$/.test(o?.mp || '') ? o.mp : '') || MP_KNOWN[String(o?.nome || '').trim().toLowerCase()] || ''; return id ? 'https://mangaplus.shueisha.co.jp/titles/' + id : ''; };
 const canVar = (e) => isVar(e) || (e.tipo === 'speciale' && /variant|limited/i.test(e.nome || ''));
 const nums = (e) => (isItems(e) ? (Array.isArray(e.items) ? e.items : []).map((i) => +i.n) : Array.from({ length: Math.max(0, Math.min(2000, +e.usciti || 0)) }, (_, i) => i + 1));
 const itemOf = (e, n) => (isItems(e) ? (e.items || []).find((i) => +i.n === n) : null);
@@ -837,10 +845,12 @@ function readForm(o) {
   <p class="small">Fonti: ${(o.wikiPag || []).length ? 'Wikipedia (' + o.wikiPag.map(esc).join(', ') + ')' : 'Wikipedia: nessuna pagina trovata'} · ultimo capitolo da ${o.capFonte ? esc(o.capFonte) : '—'}${o.capAgg ? ' · aggiornato ' + esc(o.capAgg) : ''}.</p>`);
 }
 // capitoli per volume e ultimo capitolo uscito: dal server, al massimo una volta ogni 12 ore se non lo chiedi tu
+// uguale a CAP_VER del server: se è cambiato, le serie si riaggiornano subito
+const CAP_VER = 4;
 async function syncRead(id, extra, loud) {
   const o = S.opere[id];
   if (!o) return;
-  if (!loud && !extra && o.capVer === 3 && o.capAgg && Date.now() - Date.parse(o.capAgg.replace(' ', 'T') + 'Z') < 12 * 3600e3) return;
+  if (!loud && !extra && o.capVer === CAP_VER && o.capAgg && Date.now() - Date.parse(o.capAgg.replace(' ', 'T') + 'Z') < 12 * 3600e3) return;
   try {
     await (pend['opere/' + id] || Promise.resolve());
     const r = await api('POST', `/api/read/${encodeURIComponent(id)}/sync`, extra || {});
@@ -2019,7 +2029,7 @@ document.addEventListener('submit', async (ev) => {
     const it = String(d.it || '').trim();
     await setRead(it !== itLinkOf(o) ? { ...o, itLink: it } : o, read);
     closeSheet();
-    if (changed) syncRead(o.id, { mp, wiki }, true);
+    if (changed) syncRead(o.id, { ...(mp !== (o.mp || '') ? { mp } : {}), wiki }, true);
     return;
   }
   if (f.id === 'fAcImp') {

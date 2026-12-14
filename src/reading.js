@@ -205,7 +205,7 @@ export async function sync(ctx) {
   // non collegata a MANGA Plus: la cerco tra i loro titoli (al massimo una volta a settimana)
   let mpCheck = op.mpCheck || null;
   // serie note: il codice su MANGA Plus lo so già
-  if (!mpId(mp) && !mpNo) { const k = names.map(norm).find((n) => MP_KNOWN[n]); if (k) mp = `https://mangaplus.shueisha.co.jp/titles/${MP_KNOWN[k]}`; }
+  if (!mpId(mp)) { const k = names.map(norm).find((n) => MP_KNOWN[n]); if (k) mp = `https://mangaplus.shueisha.co.jp/titles/${MP_KNOWN[k]}`; }
   if (!mpId(mp) && !mpNo && (!mpCheck || Date.now() - Date.parse(mpCheck) > 7 * 86400e3)) {
     const list = await mpText(ctx, 'title_list/allV2');
     const found = list ? findMpTitle(list, names) : null;
