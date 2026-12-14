@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.21.1', date: '2026-12-14', title: 'Lingue raggruppate',
+    groups: [['Volumi nel mondo', [
+      'Nella finestra di un volume, le lingue con più edizioni stanno insieme come l\'italiano: per esempio «Inglese · ne hai 1 su 3 · Stati Uniti, Regno Unito». Toccandola vedi tutte le edizioni di quella lingua, con il loro ISBN.',
+      'Sulla copertina del volume il numero conta le lingue, non i libri.',
+    ]]],
+  },
+  {
     version: '1.21', date: '2026-12-14', title: 'One Piece vol. 1 in tutte le lingue',
     groups: [['Volumi nel mondo', [
       'In «Volumi nel mondo» di One Piece c\'è il pulsante «+ Tutte le lingue del vol. 1»: aggiunge in grigio (da avere) 26 edizioni del volume 1 da 23 paesi, ognuna con editore e ISBN.',
@@ -1069,6 +1076,14 @@ async function worldAddCat(e) {
   }
   note(`Fatto: ${added} lingue aggiunte, ${ok} copertine trovate${tried - ok > 0 ? `; per le altre ${tried - ok} usa «Cerca copertina» o una foto` : ''}.`);
 }
+// lingua di un libro nel mondo (prima parola: «Inglese», «Cinese tradizionale» → inglese, cinese)
+const langKey = (i) => nrm(String(i.t || paeseOf(i) || '').split(/[\s(·,-]/)[0]) || 'n' + i.n;
+const langName = (list) => String(list[0]?.t || paeseOf(list[0]) || 'Lingua').split(/[\s(·,-]/)[0];
+function langGroups(e, list) {
+  const g = new Map();
+  for (const i of list) { const k = langKey(i); if (!g.has(k)) g.set(k, []); g.get(k).push(i); }
+  return [...g.entries()];
+}
 // le copie in italiano di un volume della serie che hai nelle altre edizioni (regolari, edicola, variant)
 function itaCopies(opId, vol) {
   const out = [];
@@ -1088,7 +1103,7 @@ function worldVols(e) {
 }
 function worldTile(e, vol, list) {
   const ita = itaCopies(e.opera, vol);
-  const owned = list.filter((i) => has(e, +i.n)).length + (ita.length ? 1 : 0), nl = list.length + (ita.length ? 1 : 0);
+  const owned = list.filter((i) => has(e, +i.n)).length + (ita.length ? 1 : 0), nl = new Set(list.map(langKey)).size + (ita.length ? 1 : 0);
   const mine = list.find((i) => has(e, +i.n) && coverOf(e, +i.n)), anyC = list.find((i) => coverOf(e, +i.n));
   const [ce, cn] = mine ? [e, +mine.n] : ita.find(([x, n]) => coverOf(x, n)) || (anyC ? [e, +anyC.n] : ita[0] || [e, +list[0].n]);
   const fl = [...new Set([ita.length ? flagOf('Italia') : '', ...list.filter((i) => has(e, +i.n)).map((i) => flagOf(paeseOf(i)))].filter(Boolean))];
@@ -1158,8 +1173,23 @@ function drawVarVol(vol) {
   if (!e) return;
   const list = (e.items || []).filter((i) => itemVols(e, i).includes(vol));
   if (isWorld(e)) list.sort((a, b) => (has(e, +b.n) - has(e, +a.n)) || paeseOf(a).localeCompare(paeseOf(b)));
-  const nl = list.length + (isWorld(e) && itaCopies(e.opera, vol).length ? 1 : 0);
-  drawItemList(`Volume ${vol} · ${nl} ${isWorld(e) ? (nl === 1 ? 'lingua' : 'lingue') : 'variant'}`, list, { k: 'varvol', vol }, 'elemento', isWorld(e) ? itaCard(e, vol) : '');
+  if (!isWorld(e)) { drawItemList(`Volume ${vol} · ${list.length} variant`, list, { k: 'varvol', vol }, 'elemento'); return; }
+  const gs = langGroups(e, list), multi = gs.filter(([, l]) => l.length > 1), single = gs.filter(([, l]) => l.length === 1).map(([, l]) => l[0]);
+  const nl = gs.length + (itaCopies(e.opera, vol).length ? 1 : 0);
+  drawItemList(`Volume ${vol} · ${nl} ${nl === 1 ? 'lingua' : 'lingue'}`, single, { k: 'varvol', vol }, 'elemento', itaCard(e, vol) + multi.map(([k, l]) => langCard(e, vol, k, l)).join(''));
+}
+// una lingua con più edizioni (es. inglese USA e UK): una copertina che le apre tutte
+function langCard(e, vol, k, l) {
+  const own = l.filter((i) => has(e, +i.n)), f = own.find((i) => coverOf(e, +i.n)) || l.find((i) => coverOf(e, +i.n)) || own[0] || l[0];
+  const fl = flagOf(own[0] ? paeseOf(own[0]) : LINGUE[k] || paeseOf(l[0]));
+  return `<div class="vgi${own.length ? ' on' : ''}"><button class="cv${own.length ? '' : ' off'}" data-a="wlang" data-vol="${vol}" data-k="${esc(k)}" aria-label="${esc(langName(l))}: ${l.length} edizioni">${coverHtml(e, +f.n, l.length + ' EDIZIONI', false)}${fl ? `<span class="flag" aria-hidden="true">${fl}</span>` : ''}</button><b>${esc(langName(l))}</b><span class="small">${own.length ? `ne hai ${own.length} su ${l.length}` : `${l.length} edizioni`} · ${esc([...new Set(l.map(paeseOf).filter(Boolean))].join(', '))}</span><button class="vtog" data-a="wlang" data-vol="${vol}" data-k="${esc(k)}" aria-pressed="${own.length > 0}">Vedi le ${l.length} edizioni</button></div>`;
+}
+function drawLang(vol, k) {
+  const e = S.ed[UI.ed];
+  if (!e) return;
+  const l = (e.items || []).filter((i) => itemVols(e, i).includes(vol) && langKey(i) === k).sort((a, b) => (has(e, +b.n) - has(e, +a.n)) || paeseOf(a).localeCompare(paeseOf(b)));
+  if (l.length < 2) { drawVarVol(vol); return; }
+  drawItemList(`Volume ${vol} · ${langName(l)} · ${l.length} edizioni`, l, { k: 'wlang', vol, key: k }, 'elemento', `<p style="grid-column:1/-1"><button class="btn" data-a="varvol" data-vol="${vol}">‹ Volume ${vol} nel mondo</button></p>`);
 }
 function drawGroup(key) {
   const e = S.ed[UI.ed];
@@ -1172,7 +1202,8 @@ function drawGroup(key) {
 function reopenBack(b) {
   const e = S.ed[UI.ed];
   if (!b || !e) return;
-  if (b.k === 'varvol' && (e.items || []).some((i) => (Number(i.vol) || 0) === b.vol)) drawVarVol(b.vol);
+  if (b.k === 'varvol' && (e.items || []).some((i) => itemVols(e, i).includes(b.vol))) drawVarVol(b.vol);
+  if (b.k === 'wlang') drawLang(b.vol, b.key);
   if (b.k === 'grp' && itemGroups(e).some((x) => x.key === b.key && x.list.length)) drawGroup(b.key);
 }
 // stesso volume con titoli scritti in modo diverso: stesso numero e le parole che lo distinguono contenute l'una nell'altra
@@ -2020,6 +2051,7 @@ document.addEventListener('click', async (ev) => {
     }
     case 'varvol': drawVarVol(+b.dataset.vol); break;
     case 'itacp': drawItaCopies(+b.dataset.vol); break;
+    case 'wlang': drawLang(+b.dataset.vol, b.dataset.k); break;
     case 'wcat': b.disabled = true; await worldAddCat(e); break;
     case 'itaed': closeSheet(); saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
     case 'wadd': formItem(e, +b.dataset.vol); break;
