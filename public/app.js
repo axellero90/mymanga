@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.12.4', date: '2026-12-14', title: 'Volumi nel mondo: più volumi in uno',
+    groups: [['Volumi nel mondo', [
+      'Un libro straniero che raccoglie più volumi (come l\'edizione 3 in 1 americana di One Piece, volumi 1-2-3) si segna con «Dal volume» e «Al volume».',
+      'Compare in ognuno dei volumi che contiene, con «Vol. 1–3 · 3 in 1» sotto la bandiera, ma conta come un libro solo.',
+    ]]],
+  },
+  {
     version: '1.12.3', date: '2026-12-14', title: 'Bundle One Piece 104 + Detective Conan 102',
     groups: [['One Piece', ['«Over 100 Miracle Talk» è il libretto del bundle One Piece 104 + Detective Conan 102: ora è una variant del vol. 104 nelle Variant (tua, con la stessa copertina) e non è più tra i Volumi speciali.']]],
   },
@@ -441,6 +448,9 @@ const isWorld = (e) => e.tipo === 'mondo';
 // edizioni a elenco raggruppate per numero di volume: variant e volumi nel mondo
 const byVol = (e) => isVar(e) || isWorld(e);
 const itemVol = (e, i) => (isWorld(e) ? Number(i.vol) || 1 : Number(i.vol) || 0);
+// volumi contenuti in un libro: più di uno per le raccolte (3 in 1…) dei volumi nel mondo
+const itemVols = (e, i) => { const a = itemVol(e, i), b = isWorld(e) ? Math.max(a, Math.min(a + 30, Number(i.volA) || a)) : a; return Array.from({ length: b - a + 1 }, (_, k) => a + k); };
+const omniLabel = (e, i) => { const v = itemVols(e, i); return v.length > 1 ? `Vol. ${v[0]}–${v.at(-1)} · ${v.length} in 1` : ''; };
 // paesi e bandiere (codice ISO → bandierina emoji)
 const PAESI = { Italia: 'IT', Giappone: 'JP', 'Stati Uniti': 'US', 'Regno Unito': 'GB', Francia: 'FR', Spagna: 'ES', Germania: 'DE', Russia: 'RU', Cina: 'CN', Taiwan: 'TW', 'Hong Kong': 'HK', 'Corea del Sud': 'KR', Brasile: 'BR', Portogallo: 'PT', Messico: 'MX', Argentina: 'AR', Polonia: 'PL', 'Paesi Bassi': 'NL', Belgio: 'BE', Svizzera: 'CH', Austria: 'AT', Svezia: 'SE', Danimarca: 'DK', Norvegia: 'NO', Finlandia: 'FI', Turchia: 'TR', Grecia: 'GR', 'Repubblica Ceca': 'CZ', Slovacchia: 'SK', Ungheria: 'HU', Romania: 'RO', Bulgaria: 'BG', Croazia: 'HR', Serbia: 'RS', Slovenia: 'SI', Ucraina: 'UA', Lituania: 'LT', Lettonia: 'LV', Estonia: 'EE', Islanda: 'IS', Irlanda: 'IE', Canada: 'CA', Australia: 'AU', Thailandia: 'TH', Vietnam: 'VN', Indonesia: 'ID', Malesia: 'MY', Filippine: 'PH', Singapore: 'SG', India: 'IN', Israele: 'IL', Cile: 'CL', Colombia: 'CO', 'Perù': 'PE', Arabia: 'SA', Egitto: 'EG' };
 const LINGUE = { giapponese: 'Giappone', inglese: 'Stati Uniti', francese: 'Francia', spagnolo: 'Spagna', tedesco: 'Germania', russo: 'Russia', cinese: 'Cina', coreano: 'Corea del Sud', portoghese: 'Brasile', polacco: 'Polonia', olandese: 'Paesi Bassi', svedese: 'Svezia', danese: 'Danimarca', norvegese: 'Norvegia', finlandese: 'Finlandia', turco: 'Turchia', greco: 'Grecia', ceco: 'Repubblica Ceca', slovacco: 'Slovacchia', ungherese: 'Ungheria', rumeno: 'Romania', bulgaro: 'Bulgaria', croato: 'Croazia', serbo: 'Serbia', sloveno: 'Slovenia', ucraino: 'Ucraina', lituano: 'Lituania', lettone: 'Lettonia', estone: 'Estonia', islandese: 'Islanda', thailandese: 'Thailandia', thai: 'Thailandia', vietnamita: 'Vietnam', indonesiano: 'Indonesia', malese: 'Malesia', italiano: 'Italia', catalano: 'Spagna', arabo: 'Arabia', ebraico: 'Israele', hindi: 'India' };
@@ -449,7 +459,7 @@ const flagOf = (paese) => { const k = Object.keys(PAESI).find((x) => nrm(x) === 
 // ---------- lettura: un segnalibro per serie (read: { cap, vol }), capitoli per volume in capvol ----------
 const SHARED = ['regolare', 'edicola', 'variant', 'mondo'];
 // numero del volume della serie a cui corrisponde un volume di un'edizione (0 = lettura propria)
-const volOf = (e, n) => { if (!SHARED.includes(e.tipo) || e.lett === false) return 0; if (byVol(e)) { const i = itemOf(e, n); return i ? itemVol(e, i) : 0; } return n; };
+const volOf = (e, n) => { if (!SHARED.includes(e.tipo) || e.lett === false) return 0; if (byVol(e)) { const i = itemOf(e, n); return i ? itemVols(e, i).at(-1) : 0; } return n; };
 function readPos(o) {
   const r = o?.read || {}, cv = o?.capvol || {};
   let vol = Math.max(0, +r.vol || 0);
@@ -782,7 +792,7 @@ async function excludeItem(e, n) {
 // Variant: volumi raggruppati per numero; toccando un volume si vedono tutte le sue variant
 function varGroups(e) {
   const g = new Map();
-  for (const i of e.items || []) { const v = itemVol(e, i); if (!g.has(v)) g.set(v, []); g.get(v).push(i); }
+  for (const i of e.items || []) for (const v of itemVols(e, i)) { if (!g.has(v)) g.set(v, []); g.get(v).push(i); }
   return [...g.entries()].sort((a, b) => a[0] - b[0]);
 }
 // volumi nel mondo: dal numero 1 all'ultimo uscito della serie, anche quelli che non hai in nessuna lingua
@@ -841,13 +851,13 @@ function drawItemList(title, list, back, what = 'volume') {
   if (UI.delN && !list.some((i) => +i.n === UI.delN)) UI.delN = null;
   openSheet(title, `<div class="vgal">${list.map((i) => {
     const n = +i.n, own = has(e, n), w = wants(e, n), wd = isWorld(e), pa = wd ? paeseOf(i) : '', t = wd ? pa || i.t || 'Lingua' : itTitle(i) || 'Variant', fl = wd ? flagOf(pa) : '';
-    return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', !wd && isRead(e, n))}${fl ? `<span class="flag" aria-hidden="true">${fl}</span>` : ''}</button><b>${esc(t)}</b>${wd && i.t && nrm(i.t) !== nrm(pa) ? `<span class="small">${esc(i.t)}${i.ed ? ' · ' + esc(i.ed) : ''}</span>` : ''}<button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button><div class="vact"><button data-a="varopen" data-n="${n}">Modifica</button><button class="dl" data-a="itdel" data-n="${n}">${UI.delN === n ? 'Tocca di nuovo' : 'Elimina'}</button></div></div>`;
+    return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', !wd && isRead(e, n))}${fl ? `<span class="flag" aria-hidden="true">${fl}</span>` : ''}</button><b>${esc(t)}</b>${wd && i.t && nrm(i.t) !== nrm(pa) ? `<span class="small">${esc(i.t)}${i.ed ? ' · ' + esc(i.ed) : ''}</span>` : ''}${wd && omniLabel(e, i) ? `<span class="small omni">${esc(omniLabel(e, i))}</span>` : ''}<button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button><div class="vact"><button data-a="varopen" data-n="${n}">Modifica</button><button class="dl" data-a="itdel" data-n="${n}">${UI.delN === n ? 'Tocca di nuovo' : 'Elimina'}</button></div></div>`;
   }).join('')}</div>${isWorld(e) && back?.vol ? `<p><button class="btn" data-a="wadd" data-vol="${back.vol}">+ Lingua per il vol. ${back.vol}</button></p>` : ''}<p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
 }
 function drawVarVol(vol) {
   const e = S.ed[UI.ed];
   if (!e) return;
-  const list = (e.items || []).filter((i) => itemVol(e, i) === vol);
+  const list = (e.items || []).filter((i) => itemVols(e, i).includes(vol));
   if (isWorld(e)) list.sort((a, b) => (has(e, +b.n) - has(e, +a.n)) || paeseOf(a).localeCompare(paeseOf(b)));
   drawItemList(`Volume ${vol} · ${list.length} ${isWorld(e) ? (list.length === 1 ? 'lingua' : 'lingue') : 'variant'}`, list, { k: 'varvol', vol }, 'elemento');
 }
@@ -1187,7 +1197,7 @@ function drawVol() {
   if (!e.listini) fetchPrices(e);
   let h = `<div class="ver"><div class="ph2"><span>${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">Nella libreria la copertina resta in grigio finché non la segni come tua.</p></div>`;
   if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
-  if (it && isWorld(e)) h += `<div class="ver fm"><div class="two"><label>Lingua<input data-i="t" value="${esc(it.t)}"></label><label>Paese<input data-i="paese" value="${esc(paeseOf(it))}" list="paesiL"></label></div><label>Volume numero<input data-i="vol" type="number" inputmode="numeric" min="1" value="${esc(itemVol(e, it))}"></label><datalist id="paesiL">${Object.keys(PAESI).map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
+  if (it && isWorld(e)) h += `<div class="ver fm"><div class="two"><label>Lingua<input data-i="t" value="${esc(it.t)}"></label><label>Paese<input data-i="paese" value="${esc(paeseOf(it))}" list="paesiL"></label></div><div class="two"><label>Dal volume<input data-i="vol" type="number" inputmode="numeric" min="1" value="${esc(itemVol(e, it))}"></label><label>Al volume<input data-i="volA" type="number" inputmode="numeric" min="1" value="${esc(+it.volA > itemVol(e, it) ? it.volA : '')}" placeholder="solo se ne contiene più di uno"></label></div><datalist id="paesiL">${Object.keys(PAESI).map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
   if (it) h += `<div class="ver fm">${isWorld(e) ? '' : `<label>Titolo<input data-i="t" value="${esc(it.t)}"></label>`}<div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div>${e.tipo === 'speciale' ? `<div class="two"><label>Volume n.<input data-i="nv" type="number" inputmode="numeric" min="1" max="999" value="${esc(it.nv || '')}" placeholder="—"></label><label>Volumi in tutto<input data-i="nt" type="number" inputmode="numeric" min="1" max="99" value="${esc(it.nt || '')}" placeholder="1"></label></div><p class="small">Se è uno di più volumi: scrivi quanti sono in tutto e l'app aggiunge quelli che mancano.</p>` : ''}</div>`;
   { const q = encodeURIComponent(marketQuery(e, n)); h += `<div class="ver mkt"><span class="small">Quanto vale oggi?</span><a class="btn" href="https://www.ebay.it/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">Venduti su eBay</a><a class="btn" href="https://www.vinted.it/catalog?search_text=${q}" target="_blank" rel="noopener">Cerca su Vinted</a></div>`; }
   const rv = volOf(e, n), so = S.opere[e.opera] || {};
@@ -1540,7 +1550,7 @@ function formOp(o) {
 function formItem(e, vol) {
   if (isWorld(e)) {
     UI.sh = { k: 'item' };
-    openSheet('Aggiungi lingua', `<form class="fm" id="fIt"><div class="two"><label>Volume numero<input name="vol" type="number" inputmode="numeric" min="1" required value="${esc(vol || '')}"></label><label>Lingua<input name="t" required placeholder="Es. Tedesco" list="lingueL"></label></div><label>Paese<input name="paese" placeholder="Lo propongo dalla lingua" list="paesiL"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div><label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button><datalist id="lingueL">${Object.keys(LINGUE).map((l) => `<option value="${l[0].toUpperCase() + l.slice(1)}">`).join('')}</datalist><datalist id="paesiL">${Object.keys(PAESI).map((p) => `<option value="${esc(p)}">`).join('')}</datalist></form>`);
+    openSheet('Aggiungi lingua', `<form class="fm" id="fIt"><div class="two"><label>Dal volume<input name="vol" type="number" inputmode="numeric" min="1" required value="${esc(vol || '')}"></label><label>Al volume<input name="volA" type="number" inputmode="numeric" min="1" placeholder="se è un 2 o 3 in 1"></label></div><label>Lingua<input name="t" required placeholder="Es. Tedesco" list="lingueL"></label><label>Paese<input name="paese" placeholder="Lo propongo dalla lingua" list="paesiL"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div><label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button><datalist id="lingueL">${Object.keys(LINGUE).map((l) => `<option value="${l[0].toUpperCase() + l.slice(1)}">`).join('')}</datalist><datalist id="paesiL">${Object.keys(PAESI).map((p) => `<option value="${esc(p)}">`).join('')}</datalist></form>`);
     return;
   }
   UI.sh = { k: 'item' };
@@ -1776,6 +1786,12 @@ document.addEventListener('change', async (ev) => {
     put('edizioni', e.id, { ...e, isbns: isb });
     return;
   }
+  if (t.dataset.i === 'volA' && isWorld(e)) {
+    const a = Math.round(+t.value || 0);
+    await put('edizioni', e.id, { ...e, items: (e.items || []).map((i) => (+i.n === n ? { ...i, volA: a > itemVol(e, i) ? Math.min(a, itemVol(e, i) + 30) : undefined } : i)) });
+    drawVol();
+    return;
+  }
   if (t.dataset.i === 'vol' && byVol(e)) {
     const v = Math.max(isWorld(e) ? 1 : 0, Math.round(+t.value || 0));
     await put('edizioni', e.id, { ...e, items: (e.items || []).map((i) => (+i.n === n ? { ...i, vol: v } : i)) });
@@ -1862,7 +1878,7 @@ document.addEventListener('submit', async (ev) => {
     const e = S.ed[UI.ed], n = Math.max(0, ...nums(e)) + 1;
     const nv = Math.max(0, Math.round(+d.nv || 0)) || null, nt = Math.max(0, Math.round(+d.nt || 0)) || null;
     const it = { n, t: nv ? baseTitle(d.t.trim()) : d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, ''), ...(byVol(e) ? { vol: Math.max(isWorld(e) ? 1 : 0, Math.round(+d.vol || 0)) } : {}), ...(nv ? { nv } : {}), ...(nt ? { nt } : {}) };
-    if (isWorld(e)) { const pa = String(d.paese || '').trim() || paeseOf(it); if (pa) it.paese = pa; }
+    if (isWorld(e)) { const pa = String(d.paese || '').trim() || paeseOf(it); if (pa) it.paese = pa; const a = Math.round(+d.volA || 0); if (a > it.vol) it.volA = Math.min(a, it.vol + 30); }
     const items = [...(e.items || []), it];
     put('edizioni', e.id, { ...e, items: withSiblings(items, it) });
     if (d.own) setCopy(S.ed[e.id], n, 'Regolare', { own: true });
