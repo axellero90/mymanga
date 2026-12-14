@@ -286,6 +286,7 @@ await step('lettura: capitoli per volume da Wikipedia, ultimo capitolo da MangaU
   assert.equal(r.opera.capFonte, 'MANGA Plus');
   assert.equal(r.opera.capData, new Date(1765000000 * 1000).toISOString(), 'data del capitolo da MANGA Plus');
   assert.equal(r.opera.capNext, '2100-01-01T00:00:00.000Z', 'prossimo capitolo da MANGA Plus');
+  assert.deepEqual(r.opera.mpCap, { 1168: '1023168', 1170: '1023170' }, 'codici dei capitoli per aprirli su MANGA Plus');
   assert.deepEqual(r.opera.read, { cap: 20, vol: 2 });
   // l'app manda la scheda senza i dati della lettura: restano
   ok(await me('PUT', '/api/doc/opere/fr-1', { nome: 'Frieren', read: { cap: 21, vol: null }, mp: r.opera.mp }));

@@ -17,7 +17,7 @@ const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-
 // ---------- Wikipedia: pagine "List of … chapters" ----------
 const WIKI = 'https://en.wikipedia.org/w/api.php';
 // cambia quando cambia il modo di leggere le fonti: l'app riaggiorna subito le serie
-export const CAP_VER = 3;
+export const CAP_VER = 4;
 
 // Dall'HTML della pagina: per ogni volume (riga con id="volN") le liste numerate dei capitoli.
 // Il numero di un capitolo è il "start" della lista (o il "value" della voce) più la posizione.
@@ -113,6 +113,7 @@ async function muLatest(ctx, op, names) {
 // ---------- MANGA Plus: ultimo capitolo con la data e quando esce il prossimo ----------
 export const mpId = (u) => /mangaplus\.shueisha\.co\.jp\/titles\/(\d{1,8})/.exec(String(u || ''))?.[1] || (/^\d{1,8}$/.test(String(u || '')) ? String(u) : null);
 const MPAPI = 'https://jumpg-webapi.tokyo-cdn.com/api';
+const MP_KNOWN = { 'one piece': '100020' };
 async function mpText(ctx, path) {
   try {
     const r = await doFetch(ctx)(`${MPAPI}/${path}${path.includes('?') ? '&' : '?'}format=json`, { headers: { accept: 'application/json', ...UA } });
@@ -124,10 +125,12 @@ export function parseMpTitle(text) {
   let j;
   try { j = JSON.parse(text); } catch { return null; }
   let latest = 0, at = null, next = null;
+  const ids = {};
   const walk = (x) => {
     if (!x || typeof x !== 'object') return;
     if (Array.isArray(x)) { x.forEach(walk); return; }
     const m = typeof x.name === 'string' && /^#?0*(\d{1,5})$/.exec(x.name.trim());
+    if (m && /^\d{1,10}$/.test(String(x.chapterId ?? ''))) ids[+m[1]] = String(x.chapterId);
     if (m && +m[1] >= latest) { latest = +m[1]; at = +x.startTimeStamp || at; }
     for (const [k, v] of Object.entries(x)) {
       if (/^next\w*timestamp$/i.test(k) && +v > 1e9) next = Math.max(next || 0, +v);
@@ -135,7 +138,10 @@ export function parseMpTitle(text) {
     }
   };
   walk(j);
-  return latest ? { latest, at: at ? new Date(at * 1000).toISOString() : null, next: next ? new Date(next * 1000).toISOString() : null } : null;
+  // codici dei capitoli leggibili (gli ultimi usciti), per aprire il capitolo giusto
+  const keep = Object.keys(ids).map(Number).sort((a, b) => b - a).slice(0, 12);
+  const caps = keep.length ? Object.fromEntries(keep.map((n) => [n, ids[n]])) : null;
+  return latest ? { latest, caps, at: at ? new Date(at * 1000).toISOString() : null, next: next ? new Date(next * 1000).toISOString() : null } : null;
 }
 async function mpInfo(ctx, link) {
   const id = mpId(link);
@@ -198,6 +204,8 @@ export async function sync(ctx) {
   const mpNo = typeof body.mp === 'string' ? !mp : !!op.mpNo;
   // non collegata a MANGA Plus: la cerco tra i loro titoli (al massimo una volta a settimana)
   let mpCheck = op.mpCheck || null;
+  // serie note: il codice su MANGA Plus lo so già
+  if (!mpId(mp) && !mpNo) { const k = names.map(norm).find((n) => MP_KNOWN[n]); if (k) mp = `https://mangaplus.shueisha.co.jp/titles/${MP_KNOWN[k]}`; }
   if (!mpId(mp) && !mpNo && (!mpCheck || Date.now() - Date.parse(mpCheck) > 7 * 86400e3)) {
     const list = await mpText(ctx, 'title_list/allV2');
     const found = list ? findMpTitle(list, names) : null;
@@ -217,6 +225,7 @@ export async function sync(ctx) {
   if (mu) patch.mu = { id: mu.id };
   patch.capUltimo = best ? best.n : null; patch.capFonte = best ? best.f : null;
   patch.mpNo = mpNo || null; patch.mpCheck = mpCheck;
+  patch.mpCap = mpi?.caps || null;
   // date: dell'ultimo capitolo (MANGA Plus, se no MangaUpdates) e del prossimo (solo MANGA Plus)
   let data = mpi && best && mpi.latest >= best.n ? mpi.at : null;
   if (!data && mu?.id && best) data = await muLastDate(ctx, mu.id, best.n).catch(() => null);
