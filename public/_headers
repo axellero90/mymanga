@@ -1,0 +1,13 @@
+# Cloudflare: i file dell'app si ricontrollano sempre, così una versione nuova arriva subito
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/app.js
+  Cache-Control: no-cache
+/app.css
+  Cache-Control: no-cache
+/scan.js
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache

@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.9.1', date: '2026-12-14', title: 'Aggiornamento dell\'app',
+    groups: [['Correzioni', [
+      'Trascinando in giù l\'app controlla anche se c\'è una versione nuova e, se c\'è, si ricarica da sola: prima aggiornava solo i dati e restava la versione vecchia.',
+      'Lo stesso controllo avviene quando torni all\'app dopo averla lasciata in background.',
+    ]]],
+  },
+  {
     version: '1.9', date: '2026-12-14', title: 'Lettura separata dalla collezione',
     groups: [
       ['Lettura', [
@@ -777,6 +784,7 @@ async function boot() {
     migrateRead();
     for (const id of ['#top', '#nav']) $(id).hidden = false;
     $('#ver').textContent = APP_VERSION;
+    if (ls.get('upd')) { if (ls.get('upd') === APP_VERSION) note(`Aggiornata alla versione ${APP_VERSION}: tocca il numero in alto per le novità.`); ls.set('upd', ''); }
     fromHash();
   } catch (e) {
     if (!$('.auth')) $('#view').innerHTML = `<p class="wrap load">Non riesco a caricare la libreria: ${esc(e.message)}. <button class="btn" data-a="retry">Riprova</button></p>`;
@@ -1431,6 +1439,26 @@ document.addEventListener('submit', async (ev) => {
   }
 });
 
+// Versione nuova pubblicata? Scarica di nuovo i file dell'app (aggiornando la cache del telefono) e ricarica.
+async function updateApp() {
+  try {
+    const t = await (await fetch('/app.js', { cache: 'reload' })).text();
+    const v = /version:\s*'([^']+)'/.exec(t)?.[1];
+    if (!v || v === APP_VERSION) return false;
+    await Promise.all(['/', '/index.html', '/app.css', '/scan.js', '/sw.js'].map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
+    ls.set('upd', v);
+    location.reload();
+    return true;
+  } catch { return false; }
+}
+// quando torni all'app dopo un po', controlla se nel frattempo è uscita una versione nuova
+{
+  let hidAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hidAt = Date.now(); return; }
+    if (hidAt && Date.now() - hidAt > 60e3 && $('#sheet').hidden) updateApp();
+  });
+}
 // Trascina in giù dall'inizio della pagina per ricaricare
 {
   const ptr = document.createElement('div');
@@ -1452,7 +1480,7 @@ document.addEventListener('submit', async (ev) => {
     y0 = null;
     if (dy < 90) { ptr.style.opacity = 0; ptr.style.transform = ''; return; }
     busy = true; ptr.classList.add('spin');
-    try { await load(); render(); note('Aggiornato'); } catch (e) { note(e.message); }
+    try { if (await updateApp()) return; await load(); render(); note('Aggiornato'); } catch (e) { note(e.message); }
     busy = false; ptr.classList.remove('spin'); ptr.style.opacity = 0; ptr.style.transform = '';
   });
 }
