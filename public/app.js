@@ -5,6 +5,10 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.12.3', date: '2026-12-14', title: 'Bundle One Piece 104 + Detective Conan 102',
+    groups: [['One Piece', ['«Over 100 Miracle Talk» è il libretto del bundle One Piece 104 + Detective Conan 102: ora è una variant del vol. 104 nelle Variant (tua, con la stessa copertina) e non è più tra i Volumi speciali.']]],
+  },
+  {
     version: '1.12.2', date: '2026-12-14', title: 'Over 100 Miracle Talk',
     groups: [['One Piece', ['Aggiunto nei Volumi speciali «Over 100 Miracle Talk» (Gosho Aoyama × Eiichiro Oda, Star Comics), segnato come tuo, con la copertina che hai mandato.']]],
   },
