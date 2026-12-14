@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.16', date: '2026-12-14', title: 'Quanto hai letto',
+    groups: [['Libreria', [
+      'In basso a sinistra di ogni serie c\'è la percentuale di lettura, per esempio «Letto 35%»; «Letto tutto» in verde se l\'hai finita.',
+      'Si calcola sui capitoli se l\'app conosce l\'ultimo uscito, altrimenti sui volumi. Compare solo nelle serie in cui hai segnato a che punto sei.',
+    ]]],
+  },
+  {
     version: '1.15', date: '2026-12-14', title: 'Conteggio delle serie',
     groups: [['Libreria', [
       'Il conteggio sotto ogni serie somma i volumi di tutte le edizioni, variant, speciali e volumi nel mondo compresi: per Kaiju n.8 sono 22 (16 + 1 + 4 + 1).',
@@ -500,6 +507,18 @@ function readPos(o) {
 }
 // serie conclusa in Giappone e letta fino all'ultimo volume
 const isConclusa = (o) => /complet|conclus|terminat|finit/i.test(o?.jpStato || '');
+// percentuale di lettura di una serie: sui capitoli se li conosci, altrimenti sui volumi (null se non hai segnato niente)
+function readPct(o) {
+  if (readAll(o)) return 100;
+  const p = readPos(o);
+  if (!p.cap && !p.vol) return null;
+  const cap = p.cap || o.capvol?.[p.vol]?.[1] || 0;
+  const main = eds(o.id).filter((e) => e.tipo === 'regolare' || e.tipo === 'edicola');
+  const tot = Math.max(+o.jp || 0, 0, ...main.map((e) => prog(e).tot));
+  let r = cap && o.capUltimo ? cap / o.capUltimo : tot && p.vol ? p.vol / tot : cap && lastVolCap(o) ? cap / lastVolCap(o) : null;
+  if (r == null) return null;
+  return Math.min(100, Math.max(0, Math.round(r * 100)));
+}
 const readAll = (o) => { const t = +o?.jp || 0; return !!t && isConclusa(o) && readPos(o).vol >= t; };
 function isRead(e, n) {
   const v = volOf(e, n);
@@ -648,8 +667,8 @@ function vHome() {
   const q = UI.q.trim().toLowerCase();
   const ops = opsSorted().filter((o) => !q || (o.nome + ' ' + (o.autore || '')).toLowerCase().includes(q));
   const card = (o) => {
-    const cs = seriesCovers(o), p = progOp(o), ne = eds(o.id).length;
-    return `<button class="sc" data-a="op" data-id="${esc(o.id)}"><span class="fan">${cs.length ? cs.map(([e, n]) => coverHtml(e, n)).join('') : blankCover(o.nome)}</span><span><h3>${esc(o.nome)}</h3><span class="mut">${ne} ${ne === 1 ? 'edizione' : 'edizioni'}${o.autore ? ' · ' + esc(o.autore) : ''}</span></span>${progHtml(p)}</button>`;
+    const cs = seriesCovers(o), p = progOp(o), ne = eds(o.id).length, rp = readPct(o);
+    return `<button class="sc" data-a="op" data-id="${esc(o.id)}"><span class="fan">${cs.length ? cs.map(([e, n]) => coverHtml(e, n)).join('') : blankCover(o.nome)}${rp == null ? '' : `<span class="rpct${rp >= 100 ? ' ok' : ''}">${rp >= 100 ? ICON.check + 'Letto tutto' : 'Letto ' + rp + '%'}</span>`}</span><span><h3>${esc(o.nome)}</h3><span class="mut">${ne} ${ne === 1 ? 'edizione' : 'edizioni'}${o.autore ? ' · ' + esc(o.autore) : ''}</span></span>${progHtml(p)}</button>`;
   };
   return `<div class="stats"><div><b>${tot}</b>volumi</div><div><b>${Object.keys(S.opere).length}</b>serie</div><div><b>${ur}</b>da leggere</div></div>
   <section class="wrap">${ops.length ? `<div class="ops">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="add" data-a="new-op">+ Nuova serie</button></section>`;

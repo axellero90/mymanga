@@ -71,6 +71,8 @@ em{font-style:normal;color:var(--acc);font-weight:650}
 .fan .cover:nth-child(1){left:27%;z-index:3;top:9%}
 .fan .cover:nth-child(2){left:8%;transform:rotate(-8deg) scale(.9);z-index:2}
 .fan .cover:nth-child(3){right:8%;transform:rotate(8deg) scale(.9);z-index:1}
+.fan .rpct{position:absolute;left:10px;bottom:10px;z-index:4;display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:999px;background:color-mix(in srgb,var(--card) 92%,transparent);box-shadow:0 2px 8px rgba(0,0,0,.12);font-size:12px;font-weight:750;color:var(--acc);font-variant-numeric:tabular-nums}
+.fan .rpct.ok{color:#2e9d5b}.fan .rpct svg{width:13px;height:13px;stroke:currentColor;stroke-width:3;fill:none}
 .sc h3{font-size:18px}.sc .mut{font-size:13px}
 .prog{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);font-weight:600}
 .bar{flex:1;display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
