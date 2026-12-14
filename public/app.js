@@ -5,6 +5,12 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.9.2', date: '2026-12-14', title: 'Ultimo capitolo corretto',
+    groups: [['Correzioni', [
+      'L\'ultimo capitolo uscito preso da Wikipedia era sbagliato: contava come capitoli anche le note in fondo alla pagina (One Piece risultava al 1238). Ora le salta, e ogni serie si riaggiorna da sola appena la apri.',
+    ]]],
+  },
+  {
     version: '1.9.1', date: '2026-12-14', title: 'Aggiornamento dell\'app',
     groups: [['Correzioni', [
       'Trascinando in giù l\'app controlla anche se c\'è una versione nuova e, se c\'è, si ricarica da sola: prima aggiornava solo i dati e restava la versione vecchia.',
@@ -493,7 +499,7 @@ function readForm(o) {
 async function syncRead(id, extra, loud) {
   const o = S.opere[id];
   if (!o) return;
-  if (!loud && !extra && o.capAgg && Date.now() - Date.parse(o.capAgg.replace(' ', 'T') + 'Z') < 12 * 3600e3) return;
+  if (!loud && !extra && o.capVer === 2 && o.capAgg && Date.now() - Date.parse(o.capAgg.replace(' ', 'T') + 'Z') < 12 * 3600e3) return;
   try {
     await (pend['opere/' + id] || Promise.resolve());
     const r = await api('POST', `/api/read/${encodeURIComponent(id)}/sync`, extra || {});

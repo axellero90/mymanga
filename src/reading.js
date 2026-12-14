@@ -16,6 +16,8 @@ const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-
 
 // ---------- Wikipedia: pagine "List of … chapters" ----------
 const WIKI = 'https://en.wikipedia.org/w/api.php';
+// cambia quando cambia il modo di leggere le fonti: l'app riaggiorna subito le serie
+export const CAP_VER = 2;
 
 // Dall'HTML della pagina: per ogni volume (riga con id="volN") le liste numerate dei capitoli.
 // Il numero di un capitolo è il "start" della lista (o il "value" della voce) più la posizione.
@@ -33,7 +35,13 @@ export function parseChapterList(html) {
     const t = m[0];
     if (m[1]) { vol = +m[1]; continue; }
     if (/^<\/table>/i.test(t)) { vol = null; continue; }
-    if (m[2] !== undefined) { const s = /\bstart\s*=\s*"?(\d{1,5})/i.exec(m[2]); inOl = true; next = s ? +s[1] : null; continue; }
+    if (m[2] !== undefined) {
+      const s = /\bstart\s*=\s*"?(\d{1,5})/i.exec(m[2]);
+      // note e riferimenti della pagina non sono capitoli; fuori dai volumi contano solo le liste numerate di proposito
+      inOl = !/class\s*=\s*"[^"]*reference/i.test(m[2]) && (vol != null || !!s);
+      next = s ? +s[1] : null;
+      continue;
+    }
     if (/^<\/ol>/i.test(t)) { inOl = false; continue; }
     if (m[3] !== undefined && inOl) {
       const v = /\bvalue\s*=\s*"?(\d{1,5})/i.exec(m[3]);
@@ -44,6 +52,9 @@ export function parseChapterList(html) {
       next = c + 1;
     }
   }
+  // i capitoli non ancora in volume devono seguire l'ultimo volume, e sono al massimo qualche decina
+  const last = Math.max(0, ...Object.values(vols).map((r) => r[1]));
+  if (extra && (extra <= last || (last && extra > last + 40))) extra = 0;
   return { vols, extra };
 }
 
@@ -145,7 +156,8 @@ export async function sync(ctx) {
   const patch = { wiki: wikiForced, wikiPag: w.used, mp: mpId(mp) ? mp : '', capAgg: new Date().toISOString().slice(0, 16).replace('T', ' ') };
   if (Object.keys(w.vols).length) patch.capvol = w.vols;
   if (mu) patch.mu = { id: mu.id };
-  if (best) { patch.capUltimo = best.n; patch.capFonte = best.f; }
+  patch.capUltimo = best ? best.n : null; patch.capFonte = best ? best.f : null;
+  patch.capVer = CAP_VER;
   await ctx.db.prepare("UPDATE opere SET data = json_patch(data, ?), updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(patch), id).run();
   const now = JSON.parse(await ctx.db.prepare('SELECT data FROM opere WHERE id = ?').bind(id).first('data'));
   return json({ opera: { ...now, id }, volumi: Object.keys(w.vols).length, pagine: w.used, ultimo: best, mu: !!mu?.latest, mp: mpl });

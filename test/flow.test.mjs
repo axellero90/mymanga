@@ -226,6 +226,10 @@ await step('lettura: capitoli per volume da Wikipedia, ultimo capitolo da MangaU
   const { parseChapterList } = await import('../src/reading.js');
   const p = parseChapterList('<table><tr><th id="vol1">1</th></tr><tr><td><ol><li>a</li><li>b</li></ol></td></tr><tr><th id="vol2">2</th></tr><tr><td><ol><li>c</li></ol><ol start="4"><li>d</li></ol></td></tr></table><ol start="5"><li>e</li><li>f</li></ol>');
   assert.deepEqual(p, { vols: { 1: [1, 2], 2: [3, 4] }, extra: 6 });
+  // le note della pagina (anche centinaia) e le liste senza numeri fuori dai volumi non sono capitoli
+  const refs = '<ol class="references">' + '<li>nota</li>'.repeat(300) + '</ol>';
+  assert.deepEqual(parseChapterList('<table><tr><th id="vol1">1</th></tr><tr><td><ol><li>a</li><li>b</li></ol></td></tr></table><ol><li>x</li></ol>' + refs), { vols: { 1: [1, 2] }, extra: 0 });
+  assert.equal(parseChapterList('<table><tr><th id="vol1">1</th></tr><tr><td><ol><li>a</li></ol></td></tr></table><ol start="2"><li>b</li><li>c</li></ol>' + refs).extra, 3);
   ok(await me('PUT', '/api/doc/opere/fr-1', { nome: 'Frieren', en: 'Frieren at the Funeral / Frieren: Beyond Journey\'s End' }));
   let r = ok(await me('POST', '/api/read/fr-1/sync', {}));
   assert.deepEqual(r.opera.capvol, { 1: [1, 7], 2: [8, 16], 3: [17, 26] });
