@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.9.4', date: '2026-12-14', title: 'Copertine: grigie e a colori al posto giusto',
+    groups: [['Correzioni', [
+      'Nell\'elenco delle variant (e dei gruppi di volumi) le copertine che non hai sono in grigio, come nella griglia.',
+      'Quando apri un volume la copertina grande è sempre a colori, anche se non ce l\'hai.',
+    ]]],
+  },
+  {
     version: '1.9.3', date: '2026-12-14', title: 'Fascia «Letto» sulle copertine',
     groups: [['Lettura', [
       'I volumi letti hanno una piccola fascia rossa «LETTO» nell\'angolo in alto a sinistra della copertina, anche quelli che non hai.',
@@ -628,7 +635,7 @@ function drawItemList(title, list, back, what = 'volume') {
   UI.sh = { k: 'list', back };
   openSheet(title, `<div class="vgal">${list.map((i) => {
     const n = +i.n, own = has(e, n), w = wants(e, n), t = i.t || 'Variant';
-    return `<div class="vgi${own ? ' on' : ''}"><button class="cv" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', isRead(e, n))}</button><b>${esc(t)}</b><button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
+    return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', isRead(e, n))}</button><b>${esc(t)}</b><button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
   }).join('')}</div><p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
 }
 function drawVarVol(vol) {
@@ -829,7 +836,7 @@ function drawVol() {
   if (!e || !UI.sh) { closeSheet(); return; }
   index();
   const n = UI.sh.n, it = itemOf(e, n), cv = coverOf(e, n);
-  let h = `<div class="ver"><div class="ph2"><span class="${has(e, n) ? '' : 'off'}">${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">In grigio finché non ce l'hai, a colori quando la segni come posseduta.</p></div>`;
+  let h = `<div class="ver"><div class="ph2"><span>${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">Nella libreria la copertina resta in grigio finché non la segni come tua.</p></div>`;
   if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
   if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div></div>`;
   const rv = volOf(e, n), so = S.opere[e.opera] || {};
