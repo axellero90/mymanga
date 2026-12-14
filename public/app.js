@@ -5,6 +5,13 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.18.3', date: '2026-12-14', title: 'Controllo MANGA Plus',
+    groups: [['Lettura', [
+      'In «Ho letto fino a…» c\'è scritto se MANGA Plus risponde: se sì il pulsante inglese apre il capitolo, se no la pagina della serie (con il motivo).',
+      'Se MANGA Plus non risponde, l\'app prova un secondo indirizzo.',
+    ]]],
+  },
+  {
     version: '1.18.2', date: '2026-12-14', title: 'Pulsante inglese',
     groups: [['Correzioni', [
       'Il pulsante 🇬🇧 Inglese di One Piece non compariva: le serie non si riaggiornavano con le novità della 1.18. Ora si aggiornano da sole all\'apertura e One Piece è sempre collegato a MANGA Plus.',
@@ -842,11 +849,12 @@ function readForm(o) {
   <button class="btn pri">Salva</button></form>
   <p><button class="btn" data-a="rsync">Aggiorna capitoli ora</button></p>
   ${tab ? `<details class="cvt"><summary>Capitoli di ogni volume (${Object.keys(cv).length})</summary><div>${tab}</div></details>` : ''}
+  ${o.mpStato ? `<p class="small">MANGA Plus: ${o.mpStato === 'ok' ? 'risponde, i pulsanti aprono il capitolo' : 'non legge i capitoli (' + esc(o.mpStato) + '): il pulsante apre la pagina della serie'}.</p>` : ''}
   <p class="small">Fonti: ${(o.wikiPag || []).length ? 'Wikipedia (' + o.wikiPag.map(esc).join(', ') + ')' : 'Wikipedia: nessuna pagina trovata'} · ultimo capitolo da ${o.capFonte ? esc(o.capFonte) : '—'}${o.capAgg ? ' · aggiornato ' + esc(o.capAgg) : ''}.</p>`);
 }
 // capitoli per volume e ultimo capitolo uscito: dal server, al massimo una volta ogni 12 ore se non lo chiedi tu
 // uguale a CAP_VER del server: se è cambiato, le serie si riaggiornano subito
-const CAP_VER = 4;
+const CAP_VER = 5;
 async function syncRead(id, extra, loud) {
   const o = S.opere[id];
   if (!o) return;

@@ -2,7 +2,7 @@
 import { bad, notFound, json, readJson } from './lib.js';
 
 export const COLS = { opere: null, edizioni: 'opera', copie: 'ed' }; // tabella → colonna di collegamento
-export const SYNC_KEYS = ['capvol', 'capUltimo', 'capFonte', 'capAgg', 'mu', 'wikiPag', 'mpCap'];
+export const SYNC_KEYS = ['capvol', 'capUltimo', 'capFonte', 'capAgg', 'mu', 'wikiPag', 'mpCap', 'mpStato'];
 export const ID_RE = /^[A-Za-z0-9_.~:@+-]{1,120}$/;
 
 export function checkId(id, what = 'Identificativo') {

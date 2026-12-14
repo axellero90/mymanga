@@ -17,7 +17,7 @@ const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-
 // ---------- Wikipedia: pagine "List of … chapters" ----------
 const WIKI = 'https://en.wikipedia.org/w/api.php';
 // cambia quando cambia il modo di leggere le fonti: l'app riaggiorna subito le serie
-export const CAP_VER = 4;
+export const CAP_VER = 5;
 
 // Dall'HTML della pagina: per ogni volume (riga con id="volN") le liste numerate dei capitoli.
 // Il numero di un capitolo è il "start" della lista (o il "value" della voce) più la posizione.
@@ -113,12 +113,18 @@ async function muLatest(ctx, op, names) {
 // ---------- MANGA Plus: ultimo capitolo con la data e quando esce il prossimo ----------
 export const mpId = (u) => /mangaplus\.shueisha\.co\.jp\/titles\/(\d{1,8})/.exec(String(u || ''))?.[1] || (/^\d{1,8}$/.test(String(u || '')) ? String(u) : null);
 const MPAPI = 'https://jumpg-webapi.tokyo-cdn.com/api';
+const MPAPI2 = 'https://jumpg-api.tokyo-cdn.com/api';
 const MP_KNOWN = { 'one piece': '100020' };
+// risponde il testo, oppure null; in ctx.mpErr resta il motivo dell'ultimo errore (per capire se MANGA Plus ci blocca)
 async function mpText(ctx, path) {
-  try {
-    const r = await doFetch(ctx)(`${MPAPI}/${path}${path.includes('?') ? '&' : '?'}format=json`, { headers: { accept: 'application/json', ...UA } });
-    return r.ok ? await r.text() : null;
-  } catch { return null; }
+  for (const base of [MPAPI, MPAPI2]) {
+    try {
+      const r = await doFetch(ctx)(`${base}/${path}${path.includes('?') ? '&' : '?'}format=json`, { headers: { accept: 'application/json', ...UA } });
+      if (r.ok) { const x = await r.text(); if (x.trim().startsWith('{')) { ctx.mpErr = null; return x; } ctx.mpErr = 'risposta non leggibile'; }
+      else ctx.mpErr = `errore ${r.status}`;
+    } catch { ctx.mpErr = 'nessuna risposta'; }
+  }
+  return null;
 }
 // dalla scheda del titolo: capitoli ("#1201", con data di uscita) e data del prossimo
 export function parseMpTitle(text) {
@@ -227,6 +233,8 @@ export async function sync(ctx) {
   patch.capUltimo = best ? best.n : null; patch.capFonte = best ? best.f : null;
   patch.mpNo = mpNo || null; patch.mpCheck = mpCheck;
   patch.mpCap = mpi?.caps || null;
+  // esito dell'ultima lettura da MANGA Plus, da mostrare nel modulo
+  patch.mpStato = !mpId(mp) ? null : mpi ? (mpi.caps ? 'ok' : 'senza codici dei capitoli') : ctx.mpErr || 'nessun capitolo trovato';
   // date: dell'ultimo capitolo (MANGA Plus, se no MangaUpdates) e del prossimo (solo MANGA Plus)
   let data = mpi && best && mpi.latest >= best.n ? mpi.at : null;
   if (!data && mu?.id && best) data = await muLastDate(ctx, mu.id, best.n).catch(() => null);
