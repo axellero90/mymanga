@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.11', date: '2026-12-14', title: 'Volumi nel mondo',
+    groups: [['Volumi nel mondo', [
+      '«Volume 1 nel mondo» diventa «Volumi nel mondo»: la collezione va dal volume 1 all\'ultimo uscito, come un\'edizione normale.',
+      'Tocchi un numero e si apre la raccolta di quel volume in tutte le lingue: bandierina in alto a sinistra sulla copertina e il nome del paese sotto.',
+      'Ogni elemento ha lingua, paese e numero del volume; il paese lo propone l\'app dalla lingua e lo puoi cambiare. Da ogni volume aggiungi una lingua nuova con «+ Lingua».',
+    ]]],
+  },
+  {
     version: '1.10.2', date: '2026-12-14', title: 'Quanto vale su eBay e Vinted',
     groups: [['Volume', [
       'Nella scheda di ogni volume i pulsanti «Venduti su eBay» e «Cerca su Vinted»: aprono la ricerca già pronta (su eBay solo gli oggetti venduti), così vedi i prezzi veri e scrivi il valore attuale.',
@@ -343,7 +351,7 @@ const S = { opere: {}, ed: {}, copie: {}, cover: {} };
 const UI = { find: false, tab: 'libreria', op: null, ed: null, q: '', lay: ls.get('lay') || 'grid', rap: false, sh: null, del: false, imp: null };
 let IX = {}, camStop = null, loaded = false;
 const APP_VERSION = CHANGELOG[0].version;
-const TIPI = { regolare: 'Edizioni', edicola: 'Edicola', variant: 'Variant e limited', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' };
+const TIPI = { regolare: 'Edizioni', edicola: 'Edicola', variant: 'Variant e limited', speciale: 'Speciali, spin-off e artbook', mondo: 'Volumi nel mondo' };
 const TORD = ['regolare', 'edicola', 'variant', 'speciale', 'mondo'];
 const slug = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 const uid = (p) => slug(p).slice(0, 24) + '-' + Math.random().toString(36).slice(2, 7);
@@ -370,10 +378,19 @@ const opsSorted = () => Object.values(S.opere).sort((a, b) => (a.ordine ?? 99) -
 const eds = (op) => Object.values(S.ed).filter((e) => e.opera === op).sort((a, b) => TORD.indexOf(a.tipo) - TORD.indexOf(b.tipo) || (a.ordine ?? 99) - (b.ordine ?? 99) || String(a.nome).localeCompare(String(b.nome)));
 const isItems = (e) => e.tipo === 'speciale' || e.tipo === 'mondo' || e.tipo === 'variant';
 const isVar = (e) => e.tipo === 'variant';
+const isWorld = (e) => e.tipo === 'mondo';
+// edizioni a elenco raggruppate per numero di volume: variant e volumi nel mondo
+const byVol = (e) => isVar(e) || isWorld(e);
+const itemVol = (e, i) => (isWorld(e) ? Number(i.vol) || 1 : Number(i.vol) || 0);
+// paesi e bandiere (codice ISO → bandierina emoji)
+const PAESI = { Italia: 'IT', Giappone: 'JP', 'Stati Uniti': 'US', 'Regno Unito': 'GB', Francia: 'FR', Spagna: 'ES', Germania: 'DE', Russia: 'RU', Cina: 'CN', Taiwan: 'TW', 'Hong Kong': 'HK', 'Corea del Sud': 'KR', Brasile: 'BR', Portogallo: 'PT', Messico: 'MX', Argentina: 'AR', Polonia: 'PL', 'Paesi Bassi': 'NL', Belgio: 'BE', Svizzera: 'CH', Austria: 'AT', Svezia: 'SE', Danimarca: 'DK', Norvegia: 'NO', Finlandia: 'FI', Turchia: 'TR', Grecia: 'GR', 'Repubblica Ceca': 'CZ', Slovacchia: 'SK', Ungheria: 'HU', Romania: 'RO', Bulgaria: 'BG', Croazia: 'HR', Serbia: 'RS', Slovenia: 'SI', Ucraina: 'UA', Lituania: 'LT', Lettonia: 'LV', Estonia: 'EE', Islanda: 'IS', Irlanda: 'IE', Canada: 'CA', Australia: 'AU', Thailandia: 'TH', Vietnam: 'VN', Indonesia: 'ID', Malesia: 'MY', Filippine: 'PH', Singapore: 'SG', India: 'IN', Israele: 'IL', Cile: 'CL', Colombia: 'CO', 'Perù': 'PE', Arabia: 'SA', Egitto: 'EG' };
+const LINGUE = { giapponese: 'Giappone', inglese: 'Stati Uniti', francese: 'Francia', spagnolo: 'Spagna', tedesco: 'Germania', russo: 'Russia', cinese: 'Cina', coreano: 'Corea del Sud', portoghese: 'Brasile', polacco: 'Polonia', olandese: 'Paesi Bassi', svedese: 'Svezia', danese: 'Danimarca', norvegese: 'Norvegia', finlandese: 'Finlandia', turco: 'Turchia', greco: 'Grecia', ceco: 'Repubblica Ceca', slovacco: 'Slovacchia', ungherese: 'Ungheria', rumeno: 'Romania', bulgaro: 'Bulgaria', croato: 'Croazia', serbo: 'Serbia', sloveno: 'Slovenia', ucraino: 'Ucraina', lituano: 'Lituania', lettone: 'Lettonia', estone: 'Estonia', islandese: 'Islanda', thailandese: 'Thailandia', thai: 'Thailandia', vietnamita: 'Vietnam', indonesiano: 'Indonesia', malese: 'Malesia', italiano: 'Italia', catalano: 'Spagna', arabo: 'Arabia', ebraico: 'Israele', hindi: 'India' };
+const paeseOf = (i) => i?.paese || LINGUE[nrm(String(i?.t || '').split(/[\s(]/)[0])] || '';
+const flagOf = (paese) => { const k = Object.keys(PAESI).find((x) => nrm(x) === nrm(paese)); return k ? String.fromCodePoint(...[...PAESI[k]].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : ''; };
 // ---------- lettura: un segnalibro per serie (read: { cap, vol }), capitoli per volume in capvol ----------
 const SHARED = ['regolare', 'edicola', 'variant', 'mondo'];
 // numero del volume della serie a cui corrisponde un volume di un'edizione (0 = lettura propria)
-const volOf = (e, n) => { if (!SHARED.includes(e.tipo) || e.lett === false) return 0; if (isVar(e)) return Number(itemOf(e, n)?.vol) || 0; return e.tipo === 'mondo' ? 1 : n; };
+const volOf = (e, n) => { if (!SHARED.includes(e.tipo) || e.lett === false) return 0; if (byVol(e)) { const i = itemOf(e, n); return i ? itemVol(e, i) : 0; } return n; };
 function readPos(o) {
   const r = o?.read || {}, cv = o?.capvol || {};
   let vol = Math.max(0, +r.vol || 0);
@@ -613,7 +630,7 @@ function edRow(e) {
 
 function vEd() {
   const e = S.ed[UI.ed], o = S.opere[e.opera] || { nome: 'Serie' }, p = prog(e), it = isItems(e);
-  const unit = e.tipo === 'mondo' ? 'lingue' : isVar(e) ? 'variant' : it ? 'volumi' : 'usciti';
+  const unit = e.tipo === 'mondo' ? 'libri' : isVar(e) ? 'variant' : it ? 'volumi' : 'usciti';
   const ns = nums(e);
   let h = `<div class="wrap"><button class="back" data-a="back">${ICON.back}${esc(o.nome)}</button>
   <div class="ehead"><h2>${esc(e.nome)}</h2><p>${esc([e.editore, e.lingua, e.stato].filter(Boolean).join(' · '))}</p><div class="big"><b>${p.own}</b> su ${p.tot} ${unit}${e.previsti ? ' · ' + esc(e.previsti) + ' previsti' : ''}</div>${progHtml(p)}${e.note ? `<p class="nt">${esc(e.note)}</p>` : ''}</div>
@@ -621,6 +638,7 @@ function vEd() {
   ${UI.rap ? '<p class="hint">Spunta rapida: tocca un volume per segnarlo come posseduto o per toglierlo.</p>' : ''}`;
   if (canVar(e) && !ns.length) h += `<p class="empty">Ancora nessuna variant: premi «Aggiorna da AnimeClick» e l'app cerca tutte quelle uscite per ${esc(o.nome)}.</p>`;
   else if (!ns.length) h += `<p class="empty">${it ? 'Nessun elemento ancora: aggiungilo con il pulsante qui sopra.' : 'Indica quanti volumi sono usciti con «Modifica» o «+1 uscito».'}</p>`;
+  else if (isWorld(e)) h += `<div class="grid">${worldVols(e).map(([vol, list]) => worldTile(e, vol, list)).join('')}</div>`;
   else if (isVar(e)) h += `<div class="grid">${varGroups(e).map(([vol, list]) => varTile(e, vol, list)).join('')}</div>`;
   else if (it && UI.lay !== 'list') h += `<div class="grid">${itemGroups(e).map((g) => (g.list.length > 1 ? grpTile(e, g) : tile(e, +g.list[0].n))).join('')}</div>`;
   else h += UI.lay === 'list' ? `<div class="list">${ns.map((n) => row(e, n)).join('')}</div>` : `<div class="grid">${ns.map((n) => tile(e, n)).join('')}</div>`;
@@ -668,8 +686,23 @@ async function excludeItem(e, n) {
 // Variant: volumi raggruppati per numero; toccando un volume si vedono tutte le sue variant
 function varGroups(e) {
   const g = new Map();
-  for (const i of e.items || []) { const v = Number(i.vol) || 0; if (!g.has(v)) g.set(v, []); g.get(v).push(i); }
+  for (const i of e.items || []) { const v = itemVol(e, i); if (!g.has(v)) g.set(v, []); g.get(v).push(i); }
   return [...g.entries()].sort((a, b) => a[0] - b[0]);
+}
+// volumi nel mondo: dal numero 1 all'ultimo uscito della serie, anche quelli che non hai in nessuna lingua
+function worldVols(e) {
+  const o = S.opere[e.opera] || {}, g = new Map(varGroups(e));
+  const regs = eds(e.opera).filter((x) => x.tipo === 'regolare' && !isItems(x)).map((x) => +x.usciti || 0);
+  const last = Math.min(2000, Math.max(0, ...g.keys(), +o.jp || 0, ...regs));
+  return Array.from({ length: last }, (_, k) => [k + 1, g.get(k + 1) || []]);
+}
+function worldTile(e, vol, list) {
+  if (!list.length) return `<button class="cv off" data-a="wadd" data-vol="${vol}" aria-label="Volume ${vol}: nessuna lingua, aggiungi">${blankCover('')}<span class="num">${vol}</span></button>`;
+  const owned = list.filter((i) => has(e, +i.n)).length;
+  const first = list.find((i) => has(e, +i.n) && coverOf(e, +i.n)) || list.find((i) => coverOf(e, +i.n)) || list[0];
+  const fl = [...new Set(list.filter((i) => has(e, +i.n)).map((i) => flagOf(paeseOf(i))).filter(Boolean))];
+  const flags = fl.slice(0, 3).join('') + (fl.length > 3 ? `<small>+${fl.length - 3}</small>` : '');
+  return `<button class="cv${owned ? '' : ' off'}" data-a="varvol" data-id="${esc(e.id)}" data-n="${+first.n}" data-vol="${vol}" aria-label="Volume ${vol}, ${list.length} lingue">${coverHtml(e, +first.n, list.length > 1 ? list.length + ' LINGUE' : '', isRead(e, +first.n))}<span class="num">${vol}${flags ? ` <span class="wf">${flags}</span>` : ''}</span></button>`;
 }
 function varTile(e, vol, list) {
   const owned = list.filter((i) => has(e, +i.n)).length, w = !owned && list.some((i) => wants(e, +i.n));
@@ -710,15 +743,16 @@ function drawItemList(title, list, back, what = 'volume') {
   index();
   UI.sh = { k: 'list', back };
   openSheet(title, `<div class="vgal">${list.map((i) => {
-    const n = +i.n, own = has(e, n), w = wants(e, n), t = itTitle(i) || 'Variant';
-    return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', isRead(e, n))}</button><b>${esc(t)}</b><button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
-  }).join('')}</div><p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
+    const n = +i.n, own = has(e, n), w = wants(e, n), wd = isWorld(e), pa = wd ? paeseOf(i) : '', t = wd ? pa || i.t || 'Lingua' : itTitle(i) || 'Variant', fl = wd ? flagOf(pa) : '';
+    return `<div class="vgi${own ? ' on' : ''}"><button class="cv${own ? '' : ' off'}" data-a="varopen" data-id="${esc(e.id)}" data-n="${n}" aria-label="${esc(t)}: apri">${coverHtml(e, n, '', !wd && isRead(e, n))}${fl ? `<span class="flag" aria-hidden="true">${fl}</span>` : ''}</button><b>${esc(t)}</b>${wd && i.t && nrm(i.t) !== nrm(pa) ? `<span class="small">${esc(i.t)}${i.ed ? ' · ' + esc(i.ed) : ''}</span>` : ''}<button class="vtog" data-a="vartog" data-n="${n}" aria-pressed="${own}">${own ? ICON.check + " Ce l'hai" : w ? '♥ Lo vuoi · segna come mio' : 'Segna come mio'}</button></div>`;
+  }).join('')}</div>${isWorld(e) && back?.vol ? `<p><button class="btn" data-a="wadd" data-vol="${back.vol}">+ Lingua per il vol. ${back.vol}</button></p>` : ''}<p class="small" style="margin-top:14px">Tieni premuta una copertina per vederla a tutto schermo; toccala per prezzo, data, foto e wishlist.</p>`);
 }
 function drawVarVol(vol) {
   const e = S.ed[UI.ed];
   if (!e) return;
-  const list = (e.items || []).filter((i) => (Number(i.vol) || 0) === vol);
-  drawItemList(`Volume ${vol} · ${list.length} variant`, list, { k: 'varvol', vol }, 'elemento');
+  const list = (e.items || []).filter((i) => itemVol(e, i) === vol);
+  if (isWorld(e)) list.sort((a, b) => (has(e, +b.n) - has(e, +a.n)) || paeseOf(a).localeCompare(paeseOf(b)));
+  drawItemList(`Volume ${vol} · ${list.length} ${isWorld(e) ? (list.length === 1 ? 'lingua' : 'lingue') : 'variant'}`, list, { k: 'varvol', vol }, 'elemento');
 }
 function drawGroup(key) {
   const e = S.ed[UI.ed];
@@ -935,7 +969,8 @@ function drawVol() {
   if (!e.listini) fetchPrices(e);
   let h = `<div class="ver"><div class="ph2"><span>${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">Nella libreria la copertina resta in grigio finché non la segni come tua.</p></div>`;
   if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
-  if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div>${e.tipo === 'speciale' ? `<div class="two"><label>Volume n.<input data-i="nv" type="number" inputmode="numeric" min="1" max="999" value="${esc(it.nv || '')}" placeholder="—"></label><label>Volumi in tutto<input data-i="nt" type="number" inputmode="numeric" min="1" max="99" value="${esc(it.nt || '')}" placeholder="1"></label></div><p class="small">Se è uno di più volumi: scrivi quanti sono in tutto e l'app aggiunge quelli che mancano.</p>` : ''}</div>`;
+  if (it && isWorld(e)) h += `<div class="ver fm"><div class="two"><label>Lingua<input data-i="t" value="${esc(it.t)}"></label><label>Paese<input data-i="paese" value="${esc(paeseOf(it))}" list="paesiL"></label></div><label>Volume numero<input data-i="vol" type="number" inputmode="numeric" min="1" value="${esc(itemVol(e, it))}"></label><datalist id="paesiL">${Object.keys(PAESI).map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
+  if (it) h += `<div class="ver fm">${isWorld(e) ? '' : `<label>Titolo<input data-i="t" value="${esc(it.t)}"></label>`}<div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div>${e.tipo === 'speciale' ? `<div class="two"><label>Volume n.<input data-i="nv" type="number" inputmode="numeric" min="1" max="999" value="${esc(it.nv || '')}" placeholder="—"></label><label>Volumi in tutto<input data-i="nt" type="number" inputmode="numeric" min="1" max="99" value="${esc(it.nt || '')}" placeholder="1"></label></div><p class="small">Se è uno di più volumi: scrivi quanti sono in tutto e l'app aggiunge quelli che mancano.</p>` : ''}</div>`;
   { const q = encodeURIComponent(marketQuery(e, n)); h += `<div class="ver mkt"><span class="small">Quanto vale oggi?</span><a class="btn" href="https://www.ebay.it/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener">Venduti su eBay</a><a class="btn" href="https://www.vinted.it/catalog?search_text=${q}" target="_blank" rel="noopener">Cerca su Vinted</a></div>`; }
   const rv = volOf(e, n), so = S.opere[e.opera] || {};
   if (rv) { const cv = so.capvol?.[rv]; h += `<div class="ver rdv"><label class="ck2"><input type="checkbox" data-rv="${rv}" ${isRead(e, n) ? 'checked' : ''}> <b>Letto</b></label><span class="small">Vale per il vol. ${rv} in tutte le edizioni e variant${cv ? ` · cap. ${cv[0]}–${cv[1]}` : ''}</span></div>`; }
@@ -1259,7 +1294,7 @@ async function saveAdd(d) {
 }
 
 // ---------- moduli ----------
-const TIPOOPT = Object.entries({ regolare: 'Edizione regolare', edicola: 'Edicola', variant: 'Variant e limited (da AnimeClick)', speciale: 'Speciali, spin-off e artbook', mondo: 'Volume 1 nel mondo' });
+const TIPOOPT = Object.entries({ regolare: 'Edizione regolare', edicola: 'Edicola', variant: 'Variant e limited (da AnimeClick)', speciale: 'Speciali, spin-off e artbook', mondo: 'Volumi nel mondo' });
 function formEd(e) {
   const x = e || { tipo: 'regolare', colore: '#1d4ed8', lingua: 'Italiano' };
   UI.sh = { k: 'ed', id: e ? e.id : null };
@@ -1283,7 +1318,12 @@ function formOp(o) {
   <label>Link AnimeClick (per copertine e totali)<input name="animeclick" inputmode="url" autocomplete="off" value="${esc(x.animeclick || '')}" placeholder="https://www.animeclick.it/manga/…"></label>
   <label>Note<textarea name="note" rows="2">${esc(x.note || '')}</textarea></label><button class="btn pri">Salva</button>${o ? `<button type="button" class="btn danger" data-a="delop">${UI.del ? 'Tocca di nuovo: elimina serie, edizioni e copie' : 'Elimina serie'}</button>` : ''}</form>`);
 }
-function formItem(e) {
+function formItem(e, vol) {
+  if (isWorld(e)) {
+    UI.sh = { k: 'item' };
+    openSheet('Aggiungi lingua', `<form class="fm" id="fIt"><div class="two"><label>Volume numero<input name="vol" type="number" inputmode="numeric" min="1" required value="${esc(vol || '')}"></label><label>Lingua<input name="t" required placeholder="Es. Tedesco" list="lingueL"></label></div><label>Paese<input name="paese" placeholder="Lo propongo dalla lingua" list="paesiL"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div><label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button><datalist id="lingueL">${Object.keys(LINGUE).map((l) => `<option value="${l[0].toUpperCase() + l.slice(1)}">`).join('')}</datalist><datalist id="paesiL">${Object.keys(PAESI).map((p) => `<option value="${esc(p)}">`).join('')}</datalist></form>`);
+    return;
+  }
   UI.sh = { k: 'item' };
   openSheet(e.tipo === 'mondo' ? 'Aggiungi lingua' : isVar(e) ? 'Aggiungi variant' : 'Aggiungi volume', `<form class="fm" id="fIt">${isVar(e) ? '<label>Volume numero<input name="vol" type="number" inputmode="numeric" min="0" required></label>' : ''}<label>${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Nome della variant' : 'Titolo'}<input name="t" required placeholder="${e.tipo === 'mondo' ? 'Es. Tedesco' : isVar(e) ? 'Es. Variant Edition' : 'Es. Color Walk 1'}"></label><div class="two"><label>Editore<input name="ed"></label><label>ISBN<input name="isbn" inputmode="numeric"></label></div>${e.tipo === 'speciale' ? '<div class="two"><label>Volume n. (se in più parti)<input name="nv" type="number" inputmode="numeric" min="1"></label><label>Volumi in tutto<input name="nt" type="number" inputmode="numeric" min="1"></label></div>' : ''}<label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label><button class="btn pri">Aggiungi</button></form>`);
 }
@@ -1416,6 +1456,7 @@ document.addEventListener('click', async (ev) => {
     case 'news': showNews(); break;
     case 'varsync': varSync(); break;
     case 'varvol': drawVarVol(+b.dataset.vol); break;
+    case 'wadd': formItem(e, +b.dataset.vol); break;
     case 'grp': drawGroup(b.dataset.key); break;
     case 'varopen': UI.sh = { k: 'vol', n: +b.dataset.n, backList: UI.sh?.back }; UI.del = false; drawVol(); break;
     case 'vartog': { const n = +b.dataset.n, c = S.copie[cid(e.id, n, 'Regolare')], back = UI.sh.back; await setCopy(e, n, 'Regolare', { own: !(c && c.own) }); reopenBack(back); break; }
@@ -1483,6 +1524,13 @@ document.addEventListener('change', async (ev) => {
     const v = t.value.replace(/[^0-9Xx]/g, '').toUpperCase(), isb = { ...(e.isbns || {}) };
     if (v) isb[n] = v; else delete isb[n];
     put('edizioni', e.id, { ...e, isbns: isb });
+    return;
+  }
+  if (t.dataset.i === 'vol' && byVol(e)) {
+    const v = Math.max(isWorld(e) ? 1 : 0, Math.round(+t.value || 0));
+    await put('edizioni', e.id, { ...e, items: (e.items || []).map((i) => (+i.n === n ? { ...i, vol: v } : i)) });
+    if (UI.sh?.backList?.k === 'varvol') UI.sh.backList = { ...UI.sh.backList, vol: v };
+    drawVol();
     return;
   }
   if (t.dataset.i === 'nv' || t.dataset.i === 'nt') {
@@ -1563,7 +1611,8 @@ document.addEventListener('submit', async (ev) => {
   if (f.id === 'fIt') {
     const e = S.ed[UI.ed], n = Math.max(0, ...nums(e)) + 1;
     const nv = Math.max(0, Math.round(+d.nv || 0)) || null, nt = Math.max(0, Math.round(+d.nt || 0)) || null;
-    const it = { n, t: nv ? baseTitle(d.t.trim()) : d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, ''), ...(isVar(e) ? { vol: Math.max(0, Math.round(+d.vol || 0)) } : {}), ...(nv ? { nv } : {}), ...(nt ? { nt } : {}) };
+    const it = { n, t: nv ? baseTitle(d.t.trim()) : d.t.trim(), ed: d.ed.trim(), isbn: d.isbn.replace(/[^0-9Xx]/g, ''), ...(byVol(e) ? { vol: Math.max(isWorld(e) ? 1 : 0, Math.round(+d.vol || 0)) } : {}), ...(nv ? { nv } : {}), ...(nt ? { nt } : {}) };
+    if (isWorld(e)) { const pa = String(d.paese || '').trim() || paeseOf(it); if (pa) it.paese = pa; }
     const items = [...(e.items || []), it];
     put('edizioni', e.id, { ...e, items: withSiblings(items, it) });
     if (d.own) setCopy(S.ed[e.id], n, 'Regolare', { own: true });

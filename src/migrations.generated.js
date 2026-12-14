@@ -67,5 +67,9 @@ export default [
  {
   "name": "0017_lettura.sql",
   "sql": "-- MyManga — lettura: le edizioni che raccolgono più volumi in uno non seguono il segnalibro della serie\nUPDATE edizioni SET data = json_set(data, '$.lett', json('false')) WHERE id IN ('op-iosono', 'op-iosono-ink') AND json_extract(data, '$.lett') IS NULL;\n"
+ },
+ {
+  "name": "0018_volumi_nel_mondo.sql",
+  "sql": "-- MyManga — «Volume 1 nel mondo» diventa «Volumi nel mondo»; gli elementi senza numero sono il volume 1\nUPDATE edizioni SET data = json_set(data, '$.nome', 'Volumi nel mondo') WHERE json_extract(data, '$.tipo') = 'mondo' AND json_extract(data, '$.nome') = 'Volume 1 nel mondo';\nUPDATE edizioni SET data = json_set(data, '$.items', json((SELECT json_group_array(json(CASE WHEN json_extract(value, '$.vol') IS NULL THEN json_set(value, '$.vol', 1) ELSE value END)) FROM json_each(edizioni.data, '$.items'))))\nWHERE json_extract(data, '$.tipo') = 'mondo' AND json_array_length(json_extract(data, '$.items')) > 0;\n"
  }
 ];

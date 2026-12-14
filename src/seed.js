@@ -19,7 +19,7 @@ const EDIZIONI = [
   ed('op-databook', 'one-piece', 'Data Book', 'speciale', { colore: '#0f766e', note: 'Aggiungi i tuoi Data Book con «+ Volume».', ordine: 5 }),
   ed('op-colorbook', 'one-piece', 'Color Walk', 'speciale', { colore: '#ea580c', note: 'Aggiungi i tuoi Color Walk con «+ Volume».', ordine: 6 }),
   ed('op-spinoff', 'one-piece', 'Spin-off', 'speciale', { colore: '#64748b', note: 'Aggiungi gli spin-off con «+ Volume».', ordine: 7 }),
-  ed('op-mondo', 'one-piece', 'Volume 1 nel mondo', 'mondo', { lingua: '', colore: '#d62d1e', note: 'Ci sono altre lingue che non ricordi? Aggiungile con «+ Lingua».', ordine: 8, items: [
+  ed('op-mondo', 'one-piece', 'Volumi nel mondo', 'mondo', { lingua: '', colore: '#d62d1e', note: 'Ci sono altre lingue che non ricordi? Aggiungile con «+ Lingua».', ordine: 8, items: [
     { n: 1, t: 'Giapponese', ed: 'Shueisha', isbn: '' }, { n: 2, t: 'Inglese', ed: 'Viz Media', isbn: '' }, { n: 3, t: 'Francese', ed: 'Glénat', isbn: '' },
     { n: 4, t: 'Spagnolo', ed: 'Planeta Cómic', isbn: '' }, { n: 5, t: 'Russo', ed: '', isbn: '' }, { n: 6, t: 'Cinese', ed: '', isbn: '' },
   ] }),
