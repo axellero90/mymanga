@@ -13,7 +13,13 @@ export function allowedHost(u) {
   try { url = new URL(u); } catch { return false; }
   if (url.protocol !== 'https:') return false;
   const h = url.hostname;
-  return h === 'img2.libreriauniversitaria.it' || h === 'www.animeclick.it' || h === 'animeclick.it' || h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org');
+  return h === 'img2.libreriauniversitaria.it' || h === 'www.animeclick.it' || h === 'animeclick.it' || h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org') || h === 'images-na.ssl-images-amazon.com' || h === 'm.media-amazon.com';
+}
+// copertina di Amazon dall'ISBN (per i libri il codice Amazon è l'ISBN a 10 cifre): utile per le edizioni straniere
+export function amazonCover(isbn) {
+  let s = String(isbn || '').replace(/[^0-9X]/gi, '').toUpperCase();
+  if (/^978\d{10}$/.test(s)) { const b = s.slice(3, 12); let t = 0; for (let i = 0; i < 9; i++) t += (10 - i) * +b[i]; const c = (11 - (t % 11)) % 11; s = b + (c === 10 ? 'X' : String(c)); }
+  return /^\d{9}[\dX]$/.test(s) ? `https://images-na.ssl-images-amazon.com/images/P/${s}.01.LZZZZZZZ.jpg` : null;
 }
 
 const doFetch = (ctx) => ctx.env.FETCH || fetch;
@@ -114,6 +120,14 @@ export async function isbn(ctx) {
 export async function search(ctx) {
   const q = String(ctx.url.searchParams.get('q') || '').trim().slice(0, 120);
   if (q.length < 2) throw bad('Scrivi cosa cercare');
+  // un codice ISBN: copertine da quel codice (banche dati dei libri e Amazon)
+  const code = q.replace(/[\s-]/g, '');
+  if (/^(\d{9}[\dXx]|\d{13})$/.test(code)) {
+    const info = await lookupIsbn(ctx, normIsbn(code));
+    const urls = [...new Set([...(info.covers || []).filter((u) => !/default=false/.test(u)), amazonCover(code)].filter(Boolean))];
+    const title = info.title || 'ISBN ' + code;
+    return json({ results: urls.map((u) => ({ title, publisher: info.publisher || '', date: info.date || '', isbn: code, thumb: u, source: new URL(u).hostname.replace(/^www\./, '') })) });
+  }
   const [gb, ol] = await Promise.all([
     getJson(ctx, `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=20&printType=books${gbKey(ctx)}`),
     getJson(ctx, `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=12&fields=title,cover_i,isbn,publisher,first_publish_year`),
@@ -215,7 +229,7 @@ export async function fetchCover(ctx) {
     list = [b.url];
   } else if (b.isbn) {
     const info = await lookupIsbn(ctx, normIsbn(b.isbn));
-    list = info.covers || [];
+    list = [...(info.covers || []), amazonCover(b.isbn)].filter(Boolean);
   } else throw bad("Serve l'ISBN o un'immagine scelta");
   for (const url of list.flatMap(sizes).slice(0, 6)) {
     const img = await download(ctx, url);
@@ -263,6 +277,7 @@ export async function autoCover(ctx) {
   const isbnKnown = item?.isbn || (ed.isbns && ed.isbns[c.n]) || (await ctx.db.prepare("SELECT json_extract(data,'$.isbn') AS i FROM copie WHERE ed = ? AND json_extract(data,'$.n') = ? AND json_extract(data,'$.isbn') <> '' LIMIT 1").bind(c.ed, c.n).first('i'));
   if (isbnKnown) {
     try { tries.push(...(await lookupIsbn(ctx, normIsbn(isbnKnown))).covers); } catch {}
+    const az = amazonCover(isbnKnown); if (az) tries.push(az);
   }
   const it = /ital/i.test(ed.lingua || '') ? '&langRestrict=it' : '';
   const q = `intitle:${want.serie} ${want.titolo || want.n}`;

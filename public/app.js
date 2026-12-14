@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.21.2', date: '2026-12-14', title: 'Cerca copertina con ISBN ed editore',
+    groups: [['Copertine', [
+      '«Cerca copertina» cerca prima con l\'ISBN del volume; sotto ci sono altre ricerche pronte da toccare (serie + numero + editore, per esempio «One Piece 1 Planeta Cómic»).',
+      'Se scrivi un ISBN la ricerca guarda anche le copertine di Amazon, che ha molte edizioni straniere.',
+      'Anche la copertina automatica, quando le banche dati dei libri non la hanno, prova Amazon con l\'ISBN.',
+    ]]],
+  },
+  {
     version: '1.21.1', date: '2026-12-14', title: 'Lingue raggruppate',
     groups: [['Volumi nel mondo', [
       'Nella finestra di un volume, le lingue con più edizioni stanno insieme come l\'italiano: per esempio «Inglese · ne hai 1 su 3 · Stati Uniti, Regno Unito». Toccandola vedi tutte le edizioni di quella lingua, con il loro ISBN.',
@@ -542,7 +550,7 @@ const inkOn = (c) => { c = hex(c); const r = parseInt(c.slice(1, 3), 16), g = pa
 const eur = (n) => (+n || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
 const note = (t) => { $('#note').textContent = t || ''; if (t) { clearTimeout(note.t); note.t = setTimeout(() => { if ($('#note').textContent === t) $('#note').textContent = ''; }, 6000); } };
 // anteprime dalla ricerca: solo da siti noti
-const safeThumb = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(books\.google\.com|googleusercontent\.com|covers\.openlibrary\.org|archive\.org|img2\.libreriauniversitaria\.it)$/.test(x.hostname) ? x.href : ''; } catch { return ''; } };
+const safeThumb = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(books\.google\.com|googleusercontent\.com|covers\.openlibrary\.org|archive\.org|img2\.libreriauniversitaria\.it|images-na\.ssl-images-amazon\.com|m\.media-amazon\.com)$/.test(x.hostname) ? x.href : ''; } catch { return ''; } };
 
 async function api(method, url, body) {
   const headers = { 'x-requested-with': 'mymanga' };
@@ -1558,12 +1566,15 @@ async function findCover() {
     catch (err) { note(err.message + ': prova con la ricerca.'); }
   }
   const o = S.opere[e.opera] || {}, it = itemOf(e, n);
-  openSearch(it ? `${o.nome || ''} ${it.t}` : `${o.nome || ''} ${n}${e.editore ? ' ' + e.editore.split(/[\s(·]/)[0] : ''}`);
+  // prima l'ISBN, poi serie + numero + editore (il titolo della lingua da solo non trova niente)
+  const vol = it ? (byVol(e) ? itemVol(e, it) : '') : n, edit = ((it && it.ed) || e.editore || '').split('·')[0].trim();
+  const qs = [isbn, [o.nome, vol, edit].filter(Boolean).join(' '), it && !byVol(e) ? `${o.nome || ''} ${it.t}` : '', [o.nome, vol, it?.t].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter((x, i, a) => x && a.indexOf(x) === i);
+  openSearch(qs[0] || o.nome || '', qs.slice(1));
 }
-function openSearch(q) {
+function openSearch(q, alt = []) {
   const n = UI.sh.n;
   UI.sh = { k: 'search', n };
-  openSheet('Cerca copertina', `<form class="fm" id="fSearch"><label>Cosa cerchi<input name="q" value="${esc(q.trim())}" required></label><button class="btn pri">Cerca</button></form><p class="small">Tocca la copertina giusta per usarla. Dati da Google Books e Open Library.</p><div id="sres" class="res"></div><p><button class="btn" data-a="backvol">‹ Torna al volume</button></p>`);
+  openSheet('Cerca copertina', `<form class="fm" id="fSearch"><label>Cosa cerchi<input name="q" value="${esc(q.trim())}" required></label>${alt.length ? `<div class="sqs"><span class="small">Prova anche:</span>${alt.map((x) => `<button type="button" class="chip" data-a="sq" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}<button class="btn pri">Cerca</button></form><p class="small">Tocca la copertina giusta per usarla. Dati da Google Books e Open Library.</p><div id="sres" class="res"></div><p><button class="btn" data-a="backvol">‹ Torna al volume</button></p>`);
   doSearch(q);
 }
 async function doSearch(q) {
@@ -1574,6 +1585,8 @@ async function doSearch(q) {
     const { results } = await api('GET', '/api/search?q=' + encodeURIComponent(q.trim()));
     const list = results.map((r) => ({ ...r, thumb: safeThumb(r.thumb) })).filter((r) => r.thumb);
     box.innerHTML = list.length ? list.map((r) => `<button class="rc" data-a="pick" data-u="${esc(r.thumb)}"><img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"><b>${esc(r.title)}</b><span class="mut">${esc([r.publisher, r.date].filter(Boolean).join(' · '))}</span></button>`).join('') : '<p class="small">Nessuna copertina trovata: prova con altre parole (per esempio il titolo e il numero) o scatta una foto.</p>';
+    // via le immagini vuote (Amazon dà un'immagine di 1 pixel quando non ha la copertina)
+    for (const img of box.querySelectorAll('img')) { const drop = () => { img.closest('button')?.remove(); if (!box.querySelector('img')) box.innerHTML = '<p class="small">Nessuna copertina trovata: prova con le altre ricerche qui sopra o scatta una foto.</p>'; }; img.addEventListener('error', drop); img.addEventListener('load', () => { if (img.naturalWidth < 20) drop(); }); }
   } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 
@@ -2051,6 +2064,7 @@ document.addEventListener('click', async (ev) => {
     }
     case 'varvol': drawVarVol(+b.dataset.vol); break;
     case 'itacp': drawItaCopies(+b.dataset.vol); break;
+    case 'sq': { const i = document.querySelector('#fSearch input[name=q]'); if (i) i.value = b.dataset.q; doSearch(b.dataset.q); break; }
     case 'wlang': drawLang(+b.dataset.vol, b.dataset.k); break;
     case 'wcat': b.disabled = true; await worldAddCat(e); break;
     case 'itaed': closeSheet(); saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;

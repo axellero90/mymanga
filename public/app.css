@@ -367,3 +367,5 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 .rc .rc-wait svg{width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:2.6;fill:none}
 .rc-go.add{font:inherit;text-align:left;border:0;cursor:pointer;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.18);border:0}
 .rc-go.add small{color:#ffb15c;font-weight:650}
+.sqs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sqs .chip{font:inherit;font-size:13px;padding:6px 12px;border-radius:999px;border:0;background:var(--card2);color:var(--ink);cursor:pointer}
