@@ -5,6 +5,12 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.16.1', date: '2026-12-14', title: 'Nuova icona',
+    groups: [['App', [
+      'Nuova icona nello stile delle altre app: tre volumi bianchi su fondo nero con il pallino giallo. Sull\'iPhone, per vederla, togli l\'app dalla schermata Home e aggiungila di nuovo.',
+    ]]],
+  },
+  {
     version: '1.16', date: '2026-12-14', title: 'Quanto hai letto',
     groups: [['Libreria', [
       'In basso a sinistra di ogni serie c\'è la percentuale di lettura, per esempio «Letto 35%»; «Letto tutto» in verde se l\'hai finita.',
