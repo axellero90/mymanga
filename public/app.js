@@ -5,6 +5,19 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.10', date: '2026-12-14', title: 'Listino, acquisto e valore',
+    groups: [
+      ['Volume', [
+        'Al posto di «Prezzo pagato» ci sono tre prezzi: listino (quello di copertina), acquisto (quanto l\'hai pagato tu) e valore attuale.',
+        'Il prezzo di listino arriva da AnimeClick per le edizioni collegate; lo puoi sempre correggere.',
+      ]],
+      ['Statistiche', [
+        'Nuova sezione «Valore della collezione»: speso, valore di listino, valore attuale e quanto ci guadagni o perdi.',
+        'Elenco dei volumi che oggi valgono più di quanto li hai pagati. Anche l\'esportazione per Excel ha listino e valore.',
+      ]],
+    ],
+  },
+  {
     version: '1.9.6', date: '2026-12-14', title: 'Volumi in più parti',
     groups: [['Volumi speciali', [
       'Nei volumi speciali (film, romanzi, artbook…) puoi indicare «Volume n.» e «Volumi in tutto»: per esempio One Piece Film Z, volume 2 di 2.',
@@ -416,13 +429,29 @@ function del(col, id) {
   return pend[p];
 }
 const qty = (c) => Math.max(1, Math.floor(+c.q || 1));
+// prezzo di listino di una copia: quello scritto da te, altrimenti quello di AnimeClick (solo per la versione regolare)
+const listOf = (c) => +c.listino || (c.v === 'Regolare' ? +S.ed[c.ed]?.listini?.[c.n] || 0 : 0);
+// prezzi di copertina da AnimeClick per un'edizione collegata: salvati nell'edizione (listini: numero → prezzo)
+const PRICES = {};
+async function fetchPrices(e) {
+  const o = S.opere[e?.opera];
+  if (!e || !o?.animeclick || !(e.ac || (isItems(e) && (e.items || []).some((i) => i.acId)))) return;
+  try {
+    PRICES[o.id] ||= api('GET', `/api/ac/${encodeURIComponent(o.id)}/prices`).then((r) => r.rows);
+    const rows = await PRICES[o.id], ls = {};
+    if (isItems(e)) { for (const i of e.items || []) { const r = rows.find((x) => x.id === String(i.acId)); if (r) ls[i.n] = r.price; } }
+    else for (const r of rows) if (r.prefix === e.ac && r.n && (!r.reprint || !ls[r.n])) ls[r.n] = r.price;
+    const cur = S.ed[e.id];
+    if (Object.keys(ls).length && JSON.stringify(ls) !== JSON.stringify(cur.listini || {})) put('edizioni', e.id, { ...cur, listini: ls });
+  } catch { delete PRICES[o.id]; }
+}
 function setCopy(e, n, v, patch) {
   const id = cid(e.id, n, v);
   const base = S.copie[id] || { ed: e.id, opera: e.opera, n, v, own: false, wish: false };
   const d = { ...base, ...patch };
   delete d.foto;
   if (patch.own) d.wish = false;
-  const empty = !d.own && !d.wish && !d.prezzo && !d.data && !d.isbn && !d.note && !d.letto;
+  const empty = !d.own && !d.wish && !d.prezzo && !d.listino && !d.valore && !d.data && !d.isbn && !d.note && !d.letto;
   return empty ? (S.copie[id] ? del('copie', id) : Promise.resolve()) : put('copie', id, d);
 }
 async function refresh() {
@@ -760,14 +789,25 @@ function readStats() {
   const tot = rows.reduce((t, r) => t + Math.max(0, r.d), 0);
   return `<h3 class="sec">Lettura${tot ? ` · ${tot} capitoli da leggere` : ''}</h3><div class="card">${rows.map(({ o, p, d }) => `<button class="br rrow" data-a="op" data-id="${esc(o.id)}"><span>${esc(o.nome)}</span><span class="mut">${p.cap ? 'cap. ' + p.cap : p.vol ? 'vol. ' + p.vol : '—'}</span><b>${d > 0 ? d + ' da leggere' : o.capUltimo && (p.cap || p.vol) ? 'in pari' : ''}</b></button>`).join('')}</div>`;
 }
+function valueStats(sp, li, va, nva, gain) {
+  if (!sp && !li && !nva) return '';
+  const d = va - sp;
+  gain.sort((a, b) => (b.valore - b.prezzo) - (a.valore - a.prezzo));
+  const nm = (c) => { const e = S.ed[c.ed]; return e ? `${S.opere[e.opera]?.nome || ''} · ${e.nome} · ${label(e, c.n)}${c.v !== 'Regolare' ? ' · ' + c.v : ''}` : c.id; };
+  return `<h3 class="sec">Valore della collezione</h3><div class="figs"><div class="fig"><b>${eur(sp)}</b>speso</div><div class="fig"><b>${eur(li)}</b>a prezzo di listino</div><div class="fig"><b>${eur(va)}</b>valore attuale</div><div class="fig"><b style="color:${d >= 0 ? 'var(--ok, #2e9d5b)' : 'var(--acc)'}">${d >= 0 ? '+' : '−'}${eur(Math.abs(d))}</b>rispetto alla spesa</div></div>
+  <p class="small">Valore attuale: quello che hai scritto nei volumi (${nva}); per gli altri conta il listino, o quanto l'hai pagato.</p>
+  ${gain.length ? `<div class="card">${gain.slice(0, 8).map((c) => `<button class="br rrow" data-a="goed" data-id="${esc(c.ed)}" data-n="${c.n}"><span>${esc(nm(c))}</span><span class="mut">${eur(c.prezzo)} → ${eur(c.valore)}</span><b style="color:var(--ok, #2e9d5b)">+${eur(c.valore - c.prezzo)}</b></button>`).join('')}</div>` : ''}`;
+}
 function vStat() {
   let vol = 0, cop = 0, sp = 0, rd = 0, ur = 0;
   const yr = {}, per = [];
   for (const o of opsSorted()) { const p = progOp(o); vol += p.own; per.push({ o, ...p }); }
-  for (const c of Object.values(S.copie)) if (c.own) { cop += qty(c); const pr = +c.prezzo || 0; sp += pr; (S.ed[c.ed] ? isRead(S.ed[c.ed], c.n) : c.letto) ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
+  let li = 0, va = 0, nva = 0;
+  const gain = [];
+  for (const c of Object.values(S.copie)) if (c.own) { const k = qty(c); cop += k; const pr = (+c.prezzo || 0) * k; sp += pr; li += listOf(c) * k; if (+c.valore) { va += +c.valore * k; nva++; if (+c.prezzo && +c.valore > +c.prezzo) gain.push(c); } else va += (listOf(c) || +c.prezzo || 0) * k; (S.ed[c.ed] ? isRead(S.ed[c.ed], c.n) : c.letto) ? rd++ : ur++; if (pr) { const y = String(c.data || '').slice(0, 4) || 'Senza data'; yr[y] = (yr[y] || 0) + pr; } }
   const ys = Object.keys(yr).sort(), mx = Math.max(1, ...Object.values(yr));
   return `<div class="wrap"><h2 class="pt">Statistiche</h2><div class="figs"><div class="fig"><b>${vol}</b>volumi</div><div class="fig"><b>${cop}</b>copie, variant comprese</div><div class="fig"><b>${eur(sp)}</b>spesa registrata</div><div class="fig"><b>${ur}</b>da leggere · ${rd} letti</div></div>
-  ${readStats()}<h3 class="sec">Completamento</h3><div class="card">${per.map((x) => `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${pct(x)}%"></i></span><b>${pct(x)}%</b></div>`).join('') || '<p>Nessuna serie.</p>'}</div>
+  ${valueStats(sp, li, va, nva, gain)}${readStats()}<h3 class="sec">Completamento</h3><div class="card">${per.map((x) => `<div class="br"><span>${esc(x.o.nome)}</span><span class="bar"><i style="width:${pct(x)}%"></i></span><b>${pct(x)}%</b></div>`).join('') || '<p>Nessuna serie.</p>'}</div>
   <h3 class="sec">Spesa per anno</h3><div class="card">${ys.length ? ys.map((y) => `<div class="br"><span>${esc(y)}</span><span class="bar"><i style="width:${(yr[y] / mx) * 100}%;background:var(--ink)"></i></span><b>${eur(yr[y])}</b></div>`).join('') : "<p>Inserisci prezzo e data d'acquisto nei volumi per vedere la spesa.</p>"}</div></div>`;
 }
 
@@ -870,6 +910,7 @@ function drawVol() {
   if (!e || !UI.sh) { closeSheet(); return; }
   index();
   const n = UI.sh.n, it = itemOf(e, n), cv = coverOf(e, n);
+  if (!e.listini) fetchPrices(e);
   let h = `<div class="ver"><div class="ph2"><span>${coverHtml(e, n)}</span><span style="display:flex;flex-wrap:wrap;gap:8px;flex:1"><button class="btn pri" data-a="cfind">Cerca copertina</button><label class="btn">Foto<input type="file" accept="image/*" data-cv="1" hidden></label>${cv ? '<button class="btn" data-a="nofoto">Togli</button>' : ''}</span></div><p class="small">Nella libreria la copertina resta in grigio finché non la segni come tua.</p></div>`;
   if (!it) h += `<div class="ver fm"><label>Codice a barre (ISBN) del volume<input data-isbnvol="1" inputmode="numeric" autocomplete="off" value="${esc(e.isbns?.[n] || '')}" placeholder="978… (serve per trovare la copertina)"></label></div>`;
   if (it) h += `<div class="ver fm"><label>${e.tipo === 'mondo' ? 'Lingua' : 'Titolo'}<input data-i="t" value="${esc(it.t)}"></label><div class="two"><label>Editore<input data-i="ed" value="${esc(it.ed || '')}"></label><label>ISBN<input data-i="isbn" inputmode="numeric" value="${esc(it.isbn || '')}"></label></div>${e.tipo === 'speciale' ? `<div class="two"><label>Volume n.<input data-i="nv" type="number" inputmode="numeric" min="1" max="999" value="${esc(it.nv || '')}" placeholder="—"></label><label>Volumi in tutto<input data-i="nt" type="number" inputmode="numeric" min="1" max="99" value="${esc(it.nt || '')}" placeholder="1"></label></div><p class="small">Se è uno di più volumi: scrivi quanti sono in tutto e l'app aggiunge quelli che mancano.</p>` : ''}</div>`;
@@ -879,7 +920,7 @@ function drawVol() {
     const c = S.copie[cid(e.id, n, v)] || {};
     const known = v === 'Regolare' || (e.extra || []).some((x) => +x.n === n && x.v === v);
     h += `<section class="ver" data-v="${esc(v)}"><div class="vh"><b>${esc(v === 'Regolare' ? 'Versione regolare' : v)}</b><label class="ck2"><input type="checkbox" data-f="own" ${c.own ? 'checked' : ''}> Ce l'ho</label>${c.own ? (rv ? '' : `<label class="ck2"><input type="checkbox" data-f="letto" ${c.letto ? 'checked' : ''}> Letto</label>`) : `<label class="ck2"><input type="checkbox" data-f="wish" ${c.wish ? 'checked' : ''}> Lo voglio</label>`}</div>
-    ${c.own ? `<div class="fl"><label>Copie<input data-f="q" type="number" inputmode="numeric" min="1" max="99" step="1" value="${qty(c)}"></label><label>Prezzo pagato (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
+    ${c.own ? `<div class="fl"><label>Copie<input data-f="q" type="number" inputmode="numeric" min="1" max="99" step="1" value="${qty(c)}"></label><label>Prezzo di listino (€)<input data-f="listino" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.listino ?? '')}" placeholder="${v === 'Regolare' && e.listini?.[n] ? esc(String(e.listini[n]).replace('.', ',')) : '—'}"></label><label>Prezzo di acquisto (€)<input data-f="prezzo" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.prezzo ?? '')}"></label><label>Valore attuale (€)<input data-f="valore" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(c.valore ?? '')}" placeholder="—"></label><label>Data d'acquisto<input data-f="data" type="date" value="${esc(c.data || '')}"></label><label>ISBN / codice<input data-f="isbn" inputmode="numeric" value="${esc(c.isbn || '')}"></label><label>Note<input data-f="note" value="${esc(c.note || '')}"></label></div>${known ? '' : '<div class="ph2"><button class="btn danger" data-a="delver">Elimina versione</button></div>'}` : ''}</section>`;
   }
   h += '<div class="ver fm"><label>Aggiungi una versione (variant, limited, box…)<input id="nv" placeholder="Es. Variant"></label><button class="btn" data-a="addver">Aggiungi versione</button></div>';
   if (it) {
@@ -1241,11 +1282,11 @@ function shrink(file, max = 1400, q = 0.88) {
 // ---------- export ----------
 function csv() {
   const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const L = [['Serie', 'Edizione', 'Numero', 'Titolo', 'Versione', 'Posseduto', 'Copie', 'Wishlist', 'Prezzo', 'Data acquisto', 'Letto', 'ISBN', 'Note'].map(q).join(';')];
+  const L = [['Serie', 'Edizione', 'Numero', 'Titolo', 'Versione', 'Posseduto', 'Copie', 'Wishlist', 'Listino', 'Acquisto', 'Valore', 'Data acquisto', 'Letto', 'ISBN', 'Note'].map(q).join(';')];
   for (const c of Object.values(S.copie)) {
     if (!c.own && !c.wish) continue;
     const e = S.ed[c.ed] || {}, o = S.opere[e.opera] || {}, it = S.ed[c.ed] ? itemOf(e, c.n) : null;
-    L.push([o.nome, e.nome, c.n, it ? it.t : '', c.v, c.own ? 'Sì' : 'No', c.own ? qty(c) : '', c.wish ? 'Sì' : 'No', c.prezzo ? String(c.prezzo).replace('.', ',') : '', c.data, (S.ed[c.ed] ? isRead(S.ed[c.ed], c.n) : c.letto) ? 'Sì' : 'No', c.isbn, c.note].map(q).join(';'));
+    L.push([o.nome, e.nome, c.n, it ? it.t : '', c.v, c.own ? 'Sì' : 'No', c.own ? qty(c) : '', c.wish ? 'Sì' : 'No', listOf(c) ? String(listOf(c)).replace('.', ',') : '', c.prezzo ? String(c.prezzo).replace('.', ',') : '', c.valore ? String(c.valore).replace('.', ',') : '', c.data, (S.ed[c.ed] ? isRead(S.ed[c.ed], c.n) : c.letto) ? 'Sì' : 'No', c.isbn, c.note].map(q).join(';'));
   }
   return '﻿' + L.join('\r\n');
 }
@@ -1277,7 +1318,7 @@ document.addEventListener('click', async (ev) => {
   switch (a) {
     case 'retry': boot(); break;
     case 'op': saveScroll(); UI.op = b.dataset.id; UI.ed = null; render(); scrollTo(0, 0); syncRead(UI.op); break;
-    case 'ed': saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); break;
+    case 'ed': saveScroll(); UI.ed = b.dataset.id; render(); scrollTo(0, 0); fetchPrices(S.ed[UI.ed]); break;
     case 'goed': { const x = S.ed[b.dataset.id]; if (!x) break; UI.op = x.opera; UI.ed = x.id; if (location.hash !== '#libreria') location.hash = '#libreria'; else render(); scrollTo(0, 0); if (b.dataset.n) { UI.sh = { k: 'vol', n: +b.dataset.n }; drawVol(); } break; }
     case 'back': if (UI.ed) UI.ed = null; else UI.op = null; render(); restoreScroll(); break;
     case 'lay': UI.lay = b.dataset.v === 'list' ? 'list' : 'grid'; ls.set('lay', UI.lay); render(); break;
@@ -1439,7 +1480,8 @@ document.addEventListener('change', async (ev) => {
   const v = sec.dataset.v;
   if (f === 'own' || f === 'wish' || f === 'letto') { await setCopy(e, n, v, { [f]: t.checked }); drawVol(); return; }
   if (f === 'q') { const k = Math.min(99, Math.max(1, Math.floor(+t.value || 1))); t.value = k; await setCopy(e, n, v, { q: k > 1 ? k : null }); render(); return; }
-  setCopy(e, n, v, { [f]: f === 'prezzo' ? (t.value === '' ? null : Math.round(+t.value * 100) / 100) : t.value.trim() });
+  const money = f === 'prezzo' || f === 'listino' || f === 'valore';
+  setCopy(e, n, v, { [f]: money ? (t.value === '' ? null : Math.round(+String(t.value).replace(',', '.') * 100) / 100) : t.value.trim(), ...(f === 'valore' ? { valoreAgg: t.value === '' ? null : new Date().toISOString().slice(0, 10) } : {}) });
 });
 
 document.addEventListener('submit', async (ev) => {

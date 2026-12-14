@@ -156,6 +156,9 @@ await step('AnimeClick: legge le edizioni, aggiorna i totali e prende le coperti
   assert.equal(by['One Piece New Edition'].max, 112);
   assert.equal(by['One Piece (Gazzetta dello Sport)'].max, 2, 'le ristampe non contano nel totale');
   assert.ok(by['(volumi unici)'].titles.includes('One Piece Strong World'));
+  const pr = ok(await me('GET', '/api/ac/one-piece/prices')).rows;
+  assert.deepEqual(pr.find((x) => x.id === '9114'), { id: '9114', prefix: 'One Piece', n: 1, reprint: false, price: 3.9 }, 'prezzo di copertina dalla riga del volume');
+  assert.ok(!pr.some((x) => x.id === '9115'), 'riga senza prezzo: niente (non prende quello della riga dopo)');
   const pages = () => calls().filter((u) => u.includes('/manga/9556')).length;
   const before = pages();
   ok(await me('GET', '/api/ac/one-piece'));

@@ -40,7 +40,11 @@ export function parseEditions(html) {
     const p = /^(.*\S)\s+(\d{1,4})\s*(\(.*\))?$/.exec(t);
     let src = img ? new URL(img.replace(/ /g, '%20'), 'https://www.animeclick.it/').href : null;
     if (src && !/^https:\/\/(www\.)?animeclick\.it\//.test(src)) src = null;
-    rows.push({ id, t, prefix: p ? p[1] : t, n: p ? Number(p[2]) : null, reprint: !!(p && p[3] && /ristampa/i.test(p[3])), img: src });
+    // prezzo di copertina: nella riga del volume, prima del link al volume successivo
+    const after = html.slice(re.lastIndex, re.lastIndex + 600).split(/\/edizione\/\d/)[0];
+    const pm = /(\d{1,4}(?:[.,]\d{2})?)\s*(?:&euro;|&#8364;|€)/i.exec(after);
+    const price = pm ? Math.round(parseFloat(pm[1].replace(',', '.')) * 100) / 100 : null;
+    rows.push({ id, t, prefix: p ? p[1] : t, n: p ? Number(p[2]) : null, reprint: !!(p && p[3] && /ristampa/i.test(p[3])), img: src, price });
     img = null;
   }
   return rows;
@@ -353,4 +357,11 @@ export async function importSeries(ctx) {
   }
   await ctx.db.batch(stmts);
   return json({ url, title, related: related.map((r) => r.title), created, updated, editions: [...save.keys()] });
+}
+
+// Prezzi di copertina dei volumi (dalla stessa pagina edizioni, con la copia salvata)
+export async function prices(ctx) {
+  let r = await loadRows(ctx, ctx.params.opera);
+  if (!r.rows.some((x) => 'price' in x)) r = await loadRows(ctx, ctx.params.opera, true);
+  return json({ rows: r.rows.filter((x) => x.price).map(({ id, prefix, n, reprint, price }) => ({ id, prefix, n, reprint, price })) });
 }
