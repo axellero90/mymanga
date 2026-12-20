@@ -316,6 +316,34 @@ await step('lettura: capitoli per volume da Wikipedia, ultimo capitolo da MangaU
   for (const id of ['fr-1', 'op-x', 'zz']) ok(await me('DELETE', '/api/doc/opere/' + id));
 });
 
+await step('catalogo: cerca qualsiasi serie su AnimeClick e la aggiunge in un tocco', async () => {
+  ok(await me('PUT', '/api/doc/opere/fr-link', { nome: 'Frieren', animeclick: 'https://www.animeclick.it/manga/32313/sousou-no-frieren' }));
+  const f = ok(await me('GET', '/api/catalogo/cerca?q=frieren')).results;
+  assert.equal(f[0].id, '32313');
+  assert.equal(f[0].opera, 'fr-link', 'già in libreria');
+  assert.ok(!f.some((r) => r.kind === 'anime'));
+  assert.equal((await me('GET', '/api/catalogo/cerca?q=k')).status, 400);
+  const again = ok(await me('POST', '/api/catalogo/aggiungi', { url: f[0].url, title: f[0].title }));
+  assert.deepEqual([again.opera, again.existing], ['fr-link', true]);
+  const k = ok(await me('GET', '/api/catalogo/cerca?q=kaiju')).results;
+  assert.equal(k[0].title, 'Kaiju No. 8');
+  const r = ok(await me('POST', '/api/catalogo/aggiungi', { url: k[0].url, title: k[0].title }));
+  assert.equal(r.existing, false);
+  const d = await all();
+  const op = d.opere.find((o) => o.id === r.opera);
+  assert.equal(op.nome, 'Kaiju No. 8');
+  assert.equal(op.autore, 'Naoya Matsumoto');
+  const es = d.edizioni.filter((e) => e.opera === r.opera);
+  assert.ok(es.some((e) => e.tipo === 'regolare' && e.usciti === 3));
+  assert.deepEqual(es.find((e) => e.tipo === 'variant').items.map((i) => i.vol), [1]);
+  // scheda che non si riesce a caricare: errore e nessuna serie vuota rimasta
+  const bad = await me('POST', '/api/catalogo/aggiungi', { url: 'https://www.animeclick.it/manga/123456/boh', title: 'Boh' });
+  assert.equal(bad.status, 400);
+  assert.ok(!(await all()).opere.some((o) => o.nome === 'Boh'));
+  ok(await me('DELETE', '/api/doc/opere/' + r.opera));
+  ok(await me('DELETE', '/api/doc/opere/fr-link'));
+});
+
 await step('variant: elenco da AnimeClick e copertina di ogni variant', async () => {
   const v = ok(await me('GET', '/api/ac/one-piece/variants')).variants;
   assert.deepEqual(v.map((x) => [x.prefix, x.n]), [['One Piece Variant', 111], ['One Piece Limited Edition', 114]]);

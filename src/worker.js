@@ -34,6 +34,8 @@ const routes = [
   ['GET', '/api/ac/:opera/prices', ac.prices],
   ['GET', '/api/ac/:opera/rows', ac.rowsList],
   ['POST', '/api/ac/:opera/import', ac.importSeries],
+  ['GET', '/api/catalogo/cerca', ac.searchWorks],
+  ['POST', '/api/catalogo/aggiungi', ac.addSeries],
   ['POST', '/api/ac/:opera/undo', ac.undoImport],
   ['GET', '/api/ac/:opera/repair', ac.repairPreview],
   ['POST', '/api/ac/:opera/repair', ac.repairApply],

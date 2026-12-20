@@ -37,6 +37,10 @@ const FR_INFO = `<html><head><script>var x = "Storia finta";</script></head><bod
 <dt>Categoria</dt><dd>Shounen</dd><dt>Anno</dt><dd>2020</dd><dt>Volumi</dt><dd>15</dd><dt>Capitoli</dt><dd>147</dd>
 <dt>Stato in patria</dt><dd>in corso</dd><dt>Stato in Italia</dt><dd>in corso</dd><dt>Disponibilità</dt><dd>JPOP (compralo su <a href="#">Mangayo!</a>)</dd>
 <dt>Valutazione</dt><dd>8,5</dd></dl></body></html>`;
+// una serie qualsiasi del catalogo AnimeClick, aggiunta dalla ricerca
+const KJ_SEARCH = '<html><div><a href="/manga/99001/kaiju-n-8">Kaiju No. 8</a> Fumetto</div><div><a href="/anime/7/kaiju-n-8">Kaiju No. 8</a></div><div><a href="/manga/99002/kaiju-n-8-b-side">Kaiju No. 8 B-Side</a></div></html>';
+const KJ_INFO = '<html><div>Titolo originale: Kaijū 8-gō Nazionalità: Giappone Storia e disegni: Naoya Matsumoto Volumi: 15 Stato in patria: Completato Stato in Italia: In corso Disponibilità: Star Comics</div></html>';
+const KJ_ED = '<html><table>' + [1, 2, 3].map((n) => `<tr><td><img src="https://www.animeclick.it/immagini/manga/Kaiju/k-${n}.jpg"></td><td><a href="/edizione/990${n}/kaiju">Kaiju No. 8 ${n}</a></td><td>5,90 &euro;</td></tr>`).join('') + '<tr><td><img src="https://www.animeclick.it/immagini/manga/Kaiju/kv-1.jpg"></td><td><a href="/edizione/9911/kaiju-v">Kaiju No. 8 Variant 1</a></td><td>7,90 &euro;</td></tr></table></html>';
 const frRow = (id, t) => `<tr><td><img src="https://www.animeclick.it/immagini/manga/Frieren/edizioni/f-${id}.jpg"></td><td><a href="/edizione/${id}/frieren">${t}</a></td><td>6,50 &euro;</td></tr>`;
 const FR_ED = `<table>${[1, 2, 3, 13, 14].map((n) => frRow(3089470 + n, `${FR}  ${n}`)).join('')}
 ${frRow(3089500, `${FR} Variant 1`)}${frRow(3090100, `${FR} Variant Popstore 3`)}${frRow(3090200, `${FR} - Edizione deluxe 1`)}
@@ -99,6 +103,9 @@ export async function mockFetch(input, init = {}) {
   if (h === 'jumpg-webapi.tokyo-cdn.com' && url.searchParams.get('title_id') === '100020') return js({ success: { titleDetailView: { title: { titleId: 100020, name: 'One Piece' }, nextTimeStamp: 4102444800, chapterListGroup: [{ firstChapterList: [{ name: '#001', startTimeStamp: 1546300800 }], lastChapterList: [{ name: '#1168', chapterId: 1023168, startTimeStamp: 1764000000 }, { name: '#1170', chapterId: 1023170, subTitle: 'Capitolo', startTimeStamp: 1765000000 }] }] } } });
   if (h === 'jumpg-webapi.tokyo-cdn.com' && p === '/api/title_list/allV2') return js({ success: { allTitlesViewV2: { AllTitlesGroup: [{ theTitle: 'One Piece', titles: [{ titleId: 100020, name: 'One Piece', language: 'ENGLISH' }, { titleId: 100021, name: 'One Piece', language: 'SPANISH' }] }, { theTitle: 'One-Punch Man', titles: [{ titleId: 100009, name: 'One-Punch Man' }] }] } } });
   if (h === 'api.mangaupdates.com' && p === '/v1/releases/search') return js({ results: [{ record: { chapter: '30', release_date: '2026-11-24' } }, { record: { chapter: '31', release_date: '2026-12-01' } }] });
+  if (h === 'www.animeclick.it' && p === '/cerca' && /kaiju/i.test(url.searchParams.get('name') || '')) return html(KJ_SEARCH);
+  if (h === 'www.animeclick.it' && p === '/manga/99001/kaiju-n-8') return html(KJ_INFO);
+  if (h === 'www.animeclick.it' && p === '/manga/99001/kaiju-n-8/edizioni') return html(KJ_ED);
   if (h === 'www.animeclick.it' && p === '/cerca') return /frieren/i.test(url.searchParams.get('name') || '') ? html(FR_SEARCH) : html('<html><p>Nessun risultato</p></html>');
   if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren') return html(FR_INFO);
   if (h === 'www.animeclick.it' && p === '/manga/32313/sousou-no-frieren/edizioni') return html(FR_ED);

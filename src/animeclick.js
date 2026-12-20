@@ -250,8 +250,58 @@ export function sameKey(a, b) {
 }
 
 export async function importSeries(ctx) {
-  const operaId = checkId(ctx.params.opera, 'Serie');
-  const body = await readJson(ctx.req).catch(() => ({}));
+  return importCore(ctx, checkId(ctx.params.opera, 'Serie'), await readJson(ctx.req).catch(() => ({})));
+}
+
+// ======================= catalogo: qualsiasi serie di AnimeClick =======================
+// Cerca le schede su AnimeClick (per aggiungere una serie che non è ancora in libreria)
+export async function searchWorks(ctx) {
+  const q = String(ctx.url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (q.length < 2) throw bad('Scrivi almeno 2 lettere');
+  const html = await getHtml(ctx, 'https://www.animeclick.it/cerca?name=' + encodeURIComponent(q));
+  if (!html) throw bad('AnimeClick non risponde: riprova tra poco');
+  const qn = norm(q);
+  const res = parseSearch(html).filter((r) => r.kind === 'manga' || r.kind === 'novel')
+    // prima i fumetti col titolo più vicino a quello cercato
+    .map((r) => { const t = norm(r.title); return { ...r, s: (r.kind === 'manga' ? 1 : 0) + (t === qn ? 4 : t.startsWith(qn) ? 3 : t.includes(qn) ? 2 : 0) }; })
+    .sort((a, b) => b.s - a.s || a.title.length - b.title.length)
+    .slice(0, 20).map(({ s, ...r }) => r);
+  // serie già in libreria (stessa scheda AnimeClick)
+  const mine = {};
+  for (const r of (await ctx.db.prepare("SELECT id, json_extract(data, '$.animeclick') AS u FROM opere").all()).results) {
+    const m = /\/(manga|novel)\/(\d+)/.exec(r.u || '');
+    if (m) mine[m[1] + m[2]] = r.id;
+  }
+  return json({ results: res.map((r) => ({ ...r, opera: mine[r.kind + r.id] || null })) });
+}
+
+// Aggiunge una serie dalla sua scheda AnimeClick e carica subito edizioni, variant e volumi speciali
+export async function addSeries(ctx) {
+  const body = await readJson(ctx.req);
+  const url = workUrl(body.url);
+  if (!url) throw bad('Scheda AnimeClick non valida');
+  const [, kind, acId] = /\/(manga|novel)\/(\d+)/.exec(url);
+  const ex = (await ctx.db.prepare("SELECT id, json_extract(data, '$.animeclick') AS u FROM opere").all()).results
+    .find((r) => { const m = /\/(manga|novel)\/(\d+)/.exec(r.u || ''); return m && m[1] === kind && m[2] === acId; });
+  if (ex) return json({ opera: ex.id, existing: true });
+  const nome = String(body.title || '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Serie ' + acId;
+  let id = (norm(nome).replace(/ /g, '-').slice(0, 40).replace(/-+$/, '')) || 'ac';
+  if (await ctx.db.prepare('SELECT 1 FROM opere WHERE id = ?').bind(id).first()) id = (id + '-' + acId).slice(0, 60);
+  checkId(id, 'Serie');
+  const ordine = (await ctx.db.prepare('SELECT COUNT(*) AS n FROM opere').first('n')) + 1;
+  await ctx.db.prepare("INSERT INTO opere (id, data, updated_at) VALUES (?,?, datetime('now'))")
+    .bind(id, JSON.stringify({ nome, autore: '', note: '', animeclick: url, ordine })).run();
+  try {
+    const r = await importCore(ctx, id, { url });
+    return json({ opera: id, existing: false, ...JSON.parse(await r.text()) });
+  } catch (e) {
+    // caricamento non riuscito: niente serie vuota lasciata in libreria
+    await ctx.db.batch([ctx.db.prepare('DELETE FROM edizioni WHERE opera = ?').bind(id), ctx.db.prepare('DELETE FROM import_undo WHERE opera = ?').bind(id), ctx.db.prepare('DELETE FROM ac_cache WHERE opera = ?').bind(id), ctx.db.prepare('DELETE FROM opere WHERE id = ?').bind(id)]);
+    throw e;
+  }
+}
+
+async function importCore(ctx, operaId, body) {
   const row = await ctx.db.prepare('SELECT data FROM opere WHERE id = ?').bind(operaId).first('data');
   if (!row) throw notFound('Serie non trovata');
   const op = JSON.parse(row);

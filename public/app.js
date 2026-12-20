@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.24', date: '2026-12-20', title: 'Qualsiasi serie da AnimeClick',
+    groups: [['Libreria', [
+      'Nuovo «+ Aggiungi da AnimeClick»: cerchi il titolo e la serie arriva in un tocco con tutte le edizioni italiane, le variant e i volumi speciali. Le prime copertine si scaricano da sole.',
+      'Se cerchi nella libreria una serie che non hai, c\'è subito il pulsante per cercarla su AnimeClick.',
+    ]], ['Scanner', [
+      'Dopo una scansione, «Serie non in libreria? Cercala su AnimeClick» aggiunge la serie e torna alla scheda, pronta per scegliere volume o variant.',
+    ]]],
+  },
+  {
     version: '1.23', date: '2026-12-20', title: 'Whisper di Virand',
     groups: [['Libreria', [
       'Nuova serie Whisper di Virand (Mangasenpai), che non c\'è su AnimeClick: edizione regolare con i volumi 1 e 2, e le variant (vol. 1 Variant di Hagane, Variant Lucca 2026, Variant Christmas; vol. 2 Variant).',
@@ -809,7 +818,7 @@ function vHome() {
   if (homeAnim) { homeAnim = false; setTimeout(() => countUp(document.querySelector('.stats') || document), 0); }
   const st = (k, n, l) => `<div class="st st-${k}"><i>${SICON[k]}</i><span><b data-count="${n}">${n}</b>${l}</span></div>`;
   return `<div class="stats${anim}">${st('vol', tot, 'volumi')}${st('ser', Object.keys(S.opere).length, 'serie')}${st('read', ur, 'da leggere')}</div>
-  <section class="wrap">${ops.length ? `<div class="ops lib-ventaglio${anim}">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>`}<button class="add" data-a="new-op">+ Nuova serie</button></section>`;
+  <section class="wrap">${ops.length ? `<div class="ops lib-ventaglio${anim}">${ops.map(card).join('')}</div>` : `<p class="empty">${q ? 'Nessuna serie trovata.' : 'Nessuna serie ancora: aggiungi la prima.'}</p>${q ? `<button class="btn pri" data-a="acfind" data-q="${esc(UI.q.trim())}" style="width:100%;margin-bottom:12px">Cerca «${esc(UI.q.trim())}» su AnimeClick</button>` : ''}`}<button class="add" data-a="acfind">+ Aggiungi da AnimeClick</button><button class="add" data-a="new-op">+ Nuova serie a mano</button></section>`;
 }
 
 // punto della pagina di ogni vista (libreria, serie, edizione), per ritrovarlo tornando indietro
@@ -1885,11 +1894,75 @@ function drawAdd(opSel, edSel) {
   const items = e && isItems(e);
   openSheet('Aggiungi alla libreria', `${head}<form class="fm" id="fAdd" style="margin-top:12px">
   <label>Serie<select name="op" id="adOp">${opsSorted().map((o) => `<option value="${esc(o.id)}" ${o.id === op ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
+  <button type="button" class="btn" data-a="acfind" data-scan="1">Serie non in libreria? Cercala su AnimeClick</button>
   <label>Edizione<select name="ed" id="adEd">${eds(op).map((x) => `<option value="${esc(x.id)}" ${x.id === ed ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
   ${items && isVar(e) ? addVarGrid(e, info) : items ? addItemFields(e, info) : `<label>Numero del volume<input name="n" type="number" inputmode="numeric" min="1" required value="${esc(guessNum(info.title))}"></label>`}
   <label class="ck2"><input type="checkbox" name="own" ${UI.sh.own === false ? '' : 'checked'}> Ce l'ho</label>
   ${items && isVar(e) ? '' : `<button class="btn pri">Salva</button>
   ${op ? `<button type="button" class="btn" data-a="acvar">È una variant</button>` : ''}`}</form>${opsSorted().length ? '' : '<p class="err">Prima crea una serie dalla Libreria.</p>'}`);
+}
+// ======================= catalogo AnimeClick: aggiungi qualsiasi serie =======================
+const cleanQ = (t) => String(t || '').replace(/\(.*?\)/g, ' ').replace(/[\s.,:–-]*(?:vol(?:ume)?\.?|n\.|nr\.?|#)?\s*\d{1,4}\s*$/i, '').replace(/\s+/g, ' ').trim();
+function acFind(q, fromScan) {
+  const info = fromScan && UI.sh?.k === 'add' ? UI.sh.info : null;
+  const job = { k: 'acfind', info, q: q ?? (info ? cleanQ(info.title) : '') };
+  UI.sh = job;
+  openSheet('Aggiungi da AnimeClick', `<form class="fm" id="fAcFind"><label>Titolo della serie<input name="q" value="${esc(job.q)}" autocomplete="off" placeholder="Es. Kaiju No. 8" enterkeyhint="search"></label><button class="btn pri">Cerca</button></form><div id="acRes"></div>${info ? '<p><button class="btn" data-a="acfindback">Indietro</button></p>' : ''}<p class="small">La serie arriva con tutte le edizioni italiane, le variant e i volumi speciali di AnimeClick.it.</p>`);
+  if (job.q.length >= 2) acFindRun(job.q);
+  else setTimeout(() => document.querySelector('#fAcFind input')?.focus(), 50);
+}
+async function acFindRun(q) {
+  const job = UI.sh;
+  if (job?.k !== 'acfind') return;
+  q = String(q || '').trim();
+  if (q.length < 2) { note('Scrivi almeno 2 lettere'); return; }
+  job.q = q;
+  $('#acRes').innerHTML = '<p class="small">Cerco su AnimeClick…</p>';
+  let res;
+  try { res = (await api('GET', '/api/catalogo/cerca?q=' + encodeURIComponent(q))).results; }
+  catch (err) { if (UI.sh === job) $('#acRes').innerHTML = `<p class="err">${esc(err.message)}</p>`; return; }
+  if (UI.sh !== job) return;
+  job.res = res;
+  $('#acRes').innerHTML = res.length
+    ? `<div class="list" style="margin-top:12px">${res.map((r, k) => `<button class="lr" data-a="acpickw" data-k="${k}"><span class="lt"><b>${esc(r.title)}</b><span class="mut">${r.kind === 'novel' ? 'Romanzo' : 'Manga'}${r.opera && S.opere[r.opera] ? ' · già in libreria' : ''}</span></span></button>`).join('')}</div>`
+    : '<p>Nessuna serie trovata su AnimeClick con questo titolo. Prova con il titolo originale o con meno parole.</p>';
+}
+async function acPickWork(k) {
+  const job = UI.sh;
+  const r = job?.k === 'acfind' ? job.res?.[k] : null;
+  if (!r || job.busy) return;
+  let opera = r.opera && S.opere[r.opera] ? r.opera : null, added = null;
+  if (!opera) {
+    job.busy = true;
+    $('#shB').innerHTML = `<p>Aggiungo <b>${esc(r.title)}</b>: carico edizioni, variant e volumi speciali da AnimeClick…</p>`;
+    try { added = await api('POST', '/api/catalogo/aggiungi', { url: r.url, title: r.title }); opera = added.opera; await load(); }
+    catch (err) { job.busy = false; if (UI.sh === job) $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p><button class="btn" data-a="acfindagain">Indietro</button>`; return; }
+  }
+  if (UI.sh !== job) return;
+  const o = S.opere[opera];
+  if (job.info) {
+    // dalla scansione: si torna alla scheda «Aggiungi» con la serie nuova scelta
+    UI.sh = { k: 'add', info: job.info };
+    drawAdd(opera);
+  } else {
+    closeSheet();
+    UI.tab = 'libreria'; UI.op = opera; UI.ed = null; UI.q = ''; UI.find = false;
+    if (location.hash !== '#libreria') history.replaceState(null, '', '#libreria');
+    render(); scrollTo(0, 0);
+  }
+  if (added && !added.existing) {
+    note(`Aggiunta ${o?.nome || r.title}: ${eds(opera).length} edizioni. Scarico le prime copertine…`);
+    bgCovers(opera);
+  } else note(`${o?.nome || r.title} è già nella tua libreria.`);
+}
+// copertine della serie appena aggiunta, in sottofondo: le prime di ogni edizione (il resto con «Cerca copertine»)
+async function bgCovers(opera) {
+  const todo = [];
+  for (const e of eds(opera)) for (const n of nums(e).slice(0, isItems(e) ? 30 : 12)) if (!S.cover[e.id + '_' + n]) todo.push([e, n]);
+  for (const [e, n] of todo.slice(0, 60)) {
+    const id = e.id + '_' + n;
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {}); if (r.cover) { S.cover[id] = r.cover; if ($('#sheet').hidden) render(); } } catch {}
+  }
 }
 // «È una variant»: tutte le variant della serie su AnimeClick con la copertina; un tocco la aggiunge e le collega il codice
 async function acVarPick() {
@@ -2176,6 +2249,10 @@ document.addEventListener('click', async (ev) => {
     case 'acupd': acUpdate(e); break;
     case 'acadd': acAddPicked(e); break;
     case 'acvar': acVarPick(); break;
+    case 'acfind': acFind(b.dataset.q, !!b.dataset.scan); break;
+    case 'acpickw': acPickWork(+b.dataset.k); break;
+    case 'acfindagain': { const j = UI.sh; if (j?.k === 'acfind') { if (j.info) UI.sh = { k: 'add', info: j.info }; acFind(j.q, !!j.info); } break; }
+    case 'acfindback': { const j = UI.sh; if (j?.k === 'acfind' && j.info) { UI.sh = { k: 'add', info: j.info }; drawAdd(); } break; }
     case 'addvar': { const f = $('#fAdd'); if (!f) break; $('#adIt').value = b.dataset.n; saveAdd(Object.fromEntries(new FormData(f))); break; }
     case 'acvarsel': acVarSave(+b.dataset.k); break;
     case 'acvarback': { const j = UI.sh; if (j?.k === 'acvar') { UI.sh = { k: 'add', info: j.info, own: j.own }; drawAdd(j.op); } break; }
@@ -2325,6 +2402,7 @@ document.addEventListener('submit', async (ev) => {
     return;
   }
   if (f.id === 'fIsbn') { if (camStop) { try { camStop(); } catch {} camStop = null; } handleIsbn(d.isbn); return; }
+  if (f.id === 'fAcFind') { acFindRun(d.q); return; }
   if (f.id === 'fAdd') { saveAdd(d); return; }
   if (f.id === 'fOp') {
     const old = UI.sh.id ? S.opere[UI.sh.id] : null, id = old ? old.id : uid(d.nome);
