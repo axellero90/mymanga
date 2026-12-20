@@ -13,7 +13,9 @@ export function allowedHost(u) {
   try { url = new URL(u); } catch { return false; }
   if (url.protocol !== 'https:') return false;
   const h = url.hostname;
-  return h === 'img2.libreriauniversitaria.it' || h === 'www.animeclick.it' || h === 'animeclick.it' || h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org') || h === 'images-na.ssl-images-amazon.com' || h === 'm.media-amazon.com';
+  return h === 'img2.libreriauniversitaria.it' || h === 'www.animeclick.it' || h === 'animeclick.it' || h === 'covers.openlibrary.org' || h === 'books.google.com' || h.endsWith('.googleusercontent.com') || h === 'archive.org' || h.endsWith('.archive.org') || h === 'images-na.ssl-images-amazon.com' || h === 'm.media-amazon.com'
+    // copertine scelte a mano dai siti di editore e negozi (serie che non sono su AnimeClick, per esempio Whisper)
+    || h === 'comicscorner.it' || h === 'senseimanga.it' || h === 'egress.storeden.net';
 }
 // copertina di Amazon dall'ISBN (per i libri il codice Amazon è l'ISBN a 10 cifre): utile per le edizioni straniere
 export function amazonCover(isbn) {
@@ -274,6 +276,13 @@ export async function autoCover(ctx) {
   const want = { serie: op.nome || '', n: c.n, titolo: item ? item.t : '', edNome: ed.nome || '', editore: (item && item.ed) || ed.editore || '' };
   if (!want.serie) throw bad('La serie non ha un titolo');
   const tries = [];
+  // copertina indicata nei dati (elemento o volume): è la più sicura, si prova per prima
+  const given = item?.img || ed.imgs?.[c.n];
+  if (given && allowedHost(given)) {
+    tries.push(given);
+    // WordPress: se l'originale non c'è, la miniatura da 300x380
+    if (/\/wp-content\/uploads\//.test(given) && !/-\d+x\d+\.\w+$/.test(given)) tries.push(given.replace(/(\.\w+)$/, '-300x380$1'));
+  }
   const isbnKnown = item?.isbn || (ed.isbns && ed.isbns[c.n]) || (await ctx.db.prepare("SELECT json_extract(data,'$.isbn') AS i FROM copie WHERE ed = ? AND json_extract(data,'$.n') = ? AND json_extract(data,'$.isbn') <> '' LIMIT 1").bind(c.ed, c.n).first('i'));
   if (isbnKnown) {
     try { tries.push(...(await lookupIsbn(ctx, normIsbn(isbnKnown))).covers); } catch {}

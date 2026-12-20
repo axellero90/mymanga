@@ -5,6 +5,16 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.23', date: '2026-12-20', title: 'Whisper di Virand',
+    groups: [['Libreria', [
+      'Nuova serie Whisper di Virand (Mangasenpai), che non c\'è su AnimeClick: edizione regolare con i volumi 1 e 2, e le variant (vol. 1 Variant di Hagane, Variant Lucca 2026, Variant Christmas; vol. 2 Variant).',
+      'Prezzi e codici ISBN trovati in rete sono già inseriti; tocca i volumi che hai per segnarli.',
+    ]], ['Copertine', [
+      'Le copertine indicate nei dati (dai siti di editore e negozi) si scaricano da sole al primo avvio.',
+      'Nelle serie senza AnimeClick, «Cerca le copertine che mancano» non chiede più il link di AnimeClick se le copertine sono già indicate.',
+    ]]],
+  },
+  {
     version: '1.22.1', date: '2026-12-20', title: 'Variant scansionate: copertine subito',
     groups: [['Scanner', [
       'Dopo una scansione, se scegli un\'edizione di variant vedi subito le copertine delle variant che hai in libreria al posto dell\'elenco a tendina: tocchi quella in mano e le colleghi il codice.',
@@ -1507,6 +1517,7 @@ async function boot() {
     ME = user;
     await load();
     migrateRead();
+    givenCovers();
     for (const id of ['#top', '#nav']) $(id).hidden = false;
     $('#ver').textContent = APP_VERSION;
     if (ls.get('upd')) { if (ls.get('upd') === APP_VERSION) note(`Aggiornata alla versione ${APP_VERSION}: tocca il numero in alto per le novità.`); ls.set('upd', ''); }
@@ -1624,8 +1635,27 @@ function guessAc(e, gs) {
   }
   return best;
 }
+// copertine indicate nei dati (campo img degli elementi, imgs dell'edizione): si scaricano da sole, una volta
+let givenBusy = false;
+async function givenCovers() {
+  if (givenBusy) return;
+  givenBusy = true;
+  try {
+    for (const e of Object.values(S.ed)) {
+      const want = [...(e.items || []).filter((i) => i.img).map((i) => +i.n), ...Object.keys(e.imgs || {}).map(Number)];
+      for (const n of [...new Set(want)]) {
+        const id = e.id + '_' + n;
+        if (S.cover[id] || ls.get('gc_' + id)) continue;
+        ls.set('gc_' + id, '1'); // un solo tentativo per volume: poi resta «Cerca copertina»
+        try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/auto`, {}); if (r.cover) { S.cover[id] = r.cover; render(); } } catch {}
+      }
+    }
+  } finally { givenBusy = false; }
+}
 function autoCovers() {
   const e = S.ed[UI.ed], o = S.opere[e.opera] || {};
+  // serie senza AnimeClick ma con le copertine indicate nei dati (per esempio Whisper): niente richiesta del link
+  if (!o.animeclick && (e.imgs || (e.items || []).some((i) => i.img))) { runAuto(true); return; }
   if (!o.animeclick) {
     UI.sh = { k: 'aclink' };
     openSheet('Cerca copertine', `<p>Le copertine delle edizioni italiane le trovo su AnimeClick. Incolla il link della scheda di <b>${esc(o.nome)}</b> su AnimeClick (inizia con https://www.animeclick.it/manga/…).</p><form class="fm" id="fAcLink"><label>Link AnimeClick<input name="u" inputmode="url" autocomplete="off" placeholder="https://www.animeclick.it/manga/…"></label><button class="btn pri">Collega e continua</button></form><p><button class="btn" data-a="autogo">Cerca solo su Google Books</button></p>`);
