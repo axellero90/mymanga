@@ -5,6 +5,14 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.22.1', date: '2026-12-20', title: 'Variant scansionate: copertine subito',
+    groups: [['Scanner', [
+      'Dopo una scansione, se scegli un\'edizione di variant vedi subito le copertine delle variant che hai in libreria al posto dell\'elenco a tendina: tocchi quella in mano e le colleghi il codice.',
+      'Se non c\'è, «Non c\'è? Cercala su AnimeClick» apre tutte le variant della serie; resta anche «Aggiungila a mano».',
+      'Nella griglia di AnimeClick le variant che hai già usano la copertina salvata nell\'app.',
+    ]]],
+  },
+  {
     version: '1.22', date: '2026-12-20', title: 'Variant scansionate con la copertina',
     groups: [['Scanner', [
       'Dopo una scansione c\'è il pulsante «È una variant»: mostra tutte le variant della serie che ci sono su AnimeClick, con la copertina e il prezzo.',
@@ -1828,6 +1836,15 @@ function addItemFields(e, info) {
   return `<label>Quale<select name="item" id="adIt">${its.map((i) => `<option value="${+i.n}" ${pre && +pre.n === +i.n ? 'selected' : ''}>${esc(label(e, +i.n))}${has(e, +i.n) ? ' · ce l\'hai' : ''}</option>`).join('')}<option value="__new" ${pre ? '' : 'selected'}>Nuovo elemento…</option></select></label>
   <div id="adNew" class="fm" ${pre ? 'hidden' : ''}>${isVar(e) ? `<label>Volume numero<input name="vol" type="number" inputmode="numeric" min="0" value="${esc(num)}"></label>` : ''}<label>${e.tipo === 'mondo' ? 'Lingua' : isVar(e) ? 'Nome della variant' : 'Titolo'}<input name="t" value="${esc(isVar(e) ? 'Variant' : info.title || '')}"></label></div>`;
 }
+// Edizione di variant: le copertine delle variant che hai in libreria, si tocca quella in mano
+function addVarGrid(e, info) {
+  const its = [...(e.items || [])].sort((a, b) => (Number(a.vol) || 0) - (Number(b.vol) || 0) || a.n - b.n);
+  const tiles = its.map((i) => { const n = +i.n, own = has(e, n); return `<button type="button" class="cv${own ? '' : ' off'}" data-a="addvar" data-n="${n}" aria-label="${esc(label(e, n))}">${coverHtml(e, n, own ? 'CE L\'HAI' : '')}<span class="num">${esc(label(e, n))}</span></button>`; }).join('');
+  return `<input type="hidden" name="item" id="adIt" value="">
+  ${its.length ? `<p class="small">Tocca la variant che hai in mano: le collego il codice ${esc(info.isbn)}.</p><div class="grid acvg">${tiles}</div>` : '<p class="small">In questa edizione non ci sono ancora variant.</p>'}
+  <button type="button" class="btn pri" data-a="acvar">Non c'è? Cercala su AnimeClick</button>
+  <details class="fm"><summary class="small">Aggiungila a mano</summary><div id="adNew" class="fm"><label>Volume numero<input name="vol" type="number" inputmode="numeric" min="0" value="${esc(guessNum(info.title))}"></label><label>Nome della variant<input name="t" value="Variant"></label><button class="btn">Salva</button></div></details>`;
+}
 function drawAdd(opSel, edSel) {
   const info = UI.sh.info;
   const op = opSel || guessOp(info), ed = edSel || guessEd(op, info), e = S.ed[ed];
@@ -1839,10 +1856,10 @@ function drawAdd(opSel, edSel) {
   openSheet('Aggiungi alla libreria', `${head}<form class="fm" id="fAdd" style="margin-top:12px">
   <label>Serie<select name="op" id="adOp">${opsSorted().map((o) => `<option value="${esc(o.id)}" ${o.id === op ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
   <label>Edizione<select name="ed" id="adEd">${eds(op).map((x) => `<option value="${esc(x.id)}" ${x.id === ed ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
-  ${items ? addItemFields(e, info) : `<label>Numero del volume<input name="n" type="number" inputmode="numeric" min="1" required value="${esc(guessNum(info.title))}"></label>`}
+  ${items && isVar(e) ? addVarGrid(e, info) : items ? addItemFields(e, info) : `<label>Numero del volume<input name="n" type="number" inputmode="numeric" min="1" required value="${esc(guessNum(info.title))}"></label>`}
   <label class="ck2"><input type="checkbox" name="own" ${UI.sh.own === false ? '' : 'checked'}> Ce l'ho</label>
-  <button class="btn pri">Salva</button>
-  ${op ? `<button type="button" class="btn" data-a="acvar">È una variant</button>` : ''}</form>${opsSorted().length ? '' : '<p class="err">Prima crea una serie dalla Libreria.</p>'}`);
+  ${items && isVar(e) ? '' : `<button class="btn pri">Salva</button>
+  ${op ? `<button type="button" class="btn" data-a="acvar">È una variant</button>` : ''}`}</form>${opsSorted().length ? '' : '<p class="err">Prima crea una serie dalla Libreria.</p>'}`);
 }
 // «È una variant»: tutte le variant della serie su AnimeClick con la copertina; un tocco la aggiunge e le collega il codice
 async function acVarPick() {
@@ -1873,7 +1890,7 @@ async function acVarPick() {
     return { ...v, tt: t, mine: m, owned: m ? has(m.e, m.n) : false };
   }).sort((a, b) => (num !== '' ? (b.n === num) - (a.n === num) : 0) || a.n - b.n || a.tt.localeCompare(b.tt));
   $('#shB').innerHTML = job.list.length
-    ? `<p class="small">Tocca la variant che hai in mano: la aggiungo con la copertina e le collego il codice ${esc(add.info.isbn)}.</p><div class="grid acvg">${job.list.map((v, k) => `<button class="cv${v.owned ? '' : ' off'}" data-a="acvarsel" data-k="${k}" aria-label="${esc(`Vol. ${v.n} · ${v.tt}`)}"><span class="cover"><span class="ph"><small>${esc(v.tt)}</small><b>${v.n}</b></span>${v.img ? `<img src="${esc(v.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-hide>` : ''}${v.owned ? '<span class="badge">CE L\'HAI</span>' : ''}</span><span class="num">${esc(`${v.n} · ${v.tt}`)}</span>${v.price ? `<small class="mut">${esc(money(v.price))} €</small>` : ''}</button>`).join('')}</div><p class="small">Fonte: AnimeClick.it</p><button class="btn" data-a="acvarback">Indietro</button>`
+    ? `<p class="small">Tocca la variant che hai in mano: la aggiungo con la copertina e le collego il codice ${esc(add.info.isbn)}.</p><div class="grid acvg">${job.list.map((v, k) => `<button class="cv${v.owned ? '' : ' off'}" data-a="acvarsel" data-k="${k}" aria-label="${esc(`Vol. ${v.n} · ${v.tt}`)}">${v.mine && S.cover[v.mine.e.id + '_' + v.mine.n] ? coverHtml(v.mine.e, v.mine.n, v.owned ? 'CE L\'HAI' : '') : `<span class="cover"><span class="ph"><small>${esc(v.tt)}</small><b>${v.n}</b></span>${v.img ? `<img src="${esc(v.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-hide>` : ''}${v.owned ? '<span class="badge">CE L\'HAI</span>' : ''}</span>`}<span class="num">${esc(`${v.n} · ${v.tt}`)}</span>${v.price ? `<small class="mut">${esc(money(v.price))} €</small>` : ''}</button>`).join('')}</div><p class="small">Fonte: AnimeClick.it</p><button class="btn" data-a="acvarback">Indietro</button>`
     : `<p>Su AnimeClick non ci sono variant di ${esc(o.nome)}.</p><button class="btn" data-a="acvarback">Indietro</button>`;
 }
 async function acVarSave(k) {
@@ -2129,6 +2146,7 @@ document.addEventListener('click', async (ev) => {
     case 'acupd': acUpdate(e); break;
     case 'acadd': acAddPicked(e); break;
     case 'acvar': acVarPick(); break;
+    case 'addvar': { const f = $('#fAdd'); if (!f) break; $('#adIt').value = b.dataset.n; saveAdd(Object.fromEntries(new FormData(f))); break; }
     case 'acvarsel': acVarSave(+b.dataset.k); break;
     case 'acvarback': { const j = UI.sh; if (j?.k === 'acvar') { UI.sh = { k: 'add', info: j.info, own: j.own }; drawAdd(j.op); } break; }
     case 'itdel': {
