@@ -5,6 +5,15 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.22', date: '2026-12-20', title: 'Variant scansionate con la copertina',
+    groups: [['Scanner', [
+      'Dopo una scansione c\'è il pulsante «È una variant»: mostra tutte le variant della serie che ci sono su AnimeClick, con la copertina e il prezzo.',
+      'Tocchi quella che hai in mano e viene aggiunta con copertina e prezzo di AnimeClick, collegata al codice scansionato: la volta dopo la scansione la apre subito.',
+      'Se la variant era già in libreria senza codice, il tocco le collega solo il codice, senza doppioni.',
+      'Serve per le variant nuove o in esclusiva (per esempio quelle Mangaverse), che le banche dati dei libri non conoscono.',
+    ]]],
+  },
+  {
     version: '1.21.2', date: '2026-12-14', title: 'Cerca copertina con ISBN ed editore',
     groups: [['Copertine', [
       '«Cerca copertina» cerca prima con l\'ISBN del volume; sotto ci sono altre ricerche pronte da toccare (serie + numero + editore, per esempio «One Piece 1 Planeta Cómic»).',
@@ -1831,8 +1840,78 @@ function drawAdd(opSel, edSel) {
   <label>Serie<select name="op" id="adOp">${opsSorted().map((o) => `<option value="${esc(o.id)}" ${o.id === op ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>
   <label>Edizione<select name="ed" id="adEd">${eds(op).map((x) => `<option value="${esc(x.id)}" ${x.id === ed ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
   ${items ? addItemFields(e, info) : `<label>Numero del volume<input name="n" type="number" inputmode="numeric" min="1" required value="${esc(guessNum(info.title))}"></label>`}
-  <label class="ck2"><input type="checkbox" name="own" checked> Ce l'ho</label>
-  <button class="btn pri">Salva</button></form>${opsSorted().length ? '' : '<p class="err">Prima crea una serie dalla Libreria.</p>'}`);
+  <label class="ck2"><input type="checkbox" name="own" ${UI.sh.own === false ? '' : 'checked'}> Ce l'ho</label>
+  <button class="btn pri">Salva</button>
+  ${op ? `<button type="button" class="btn" data-a="acvar">È una variant</button>` : ''}</form>${opsSorted().length ? '' : '<p class="err">Prima crea una serie dalla Libreria.</p>'}`);
+}
+// «È una variant»: tutte le variant della serie su AnimeClick con la copertina; un tocco la aggiunge e le collega il codice
+async function acVarPick() {
+  const add = UI.sh;
+  if (add?.k !== 'add') return;
+  const op = $('#adOp')?.value, o = S.opere[op];
+  if (!o) { note('Scegli prima la serie'); return; }
+  const own = !!document.querySelector('#fAdd input[name=own]')?.checked;
+  const job = { k: 'acvar', info: add.info, op, own };
+  UI.sh = job;
+  openSheet('Variant di ' + o.nome, '<p class="small">Cerco le variant su AnimeClick…</p>');
+  let list;
+  try { list = (await api('GET', `/api/ac/${encodeURIComponent(op)}/variants?refresh=1`)).variants; }
+  catch (err) {
+    if (UI.sh !== job) return;
+    $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p><p class="small">Apri la serie, tocca Modifica e incolla il link della sua scheda AnimeClick.</p><button class="btn" data-a="acvarback">Indietro</button>`;
+    return;
+  }
+  if (UI.sh !== job) return;
+  // quelle già in libreria (stesso volume AnimeClick) restano nella griglia: il tocco aggiunge solo il codice
+  const mine = {};
+  for (const e of eds(op)) for (const i of e.items || []) if (i.acId) mine[String(i.acId)] = { e, n: +i.n };
+  const serie = nrm(o.nome), num = guessNum(add.info.title);
+  job.list = list.map((v) => {
+    let t = v.prefix;
+    if (nrm(t).startsWith(serie)) t = t.slice(String(o.nome).length).replace(/^[\s\-–:]+/, '') || 'Variant';
+    const m = mine[String(v.id)];
+    return { ...v, tt: t, mine: m, owned: m ? has(m.e, m.n) : false };
+  }).sort((a, b) => (num !== '' ? (b.n === num) - (a.n === num) : 0) || a.n - b.n || a.tt.localeCompare(b.tt));
+  $('#shB').innerHTML = job.list.length
+    ? `<p class="small">Tocca la variant che hai in mano: la aggiungo con la copertina e le collego il codice ${esc(add.info.isbn)}.</p><div class="grid acvg">${job.list.map((v, k) => `<button class="cv${v.owned ? '' : ' off'}" data-a="acvarsel" data-k="${k}" aria-label="${esc(`Vol. ${v.n} · ${v.tt}`)}"><span class="cover"><span class="ph"><small>${esc(v.tt)}</small><b>${v.n}</b></span>${v.img ? `<img src="${esc(v.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" data-hide>` : ''}${v.owned ? '<span class="badge">CE L\'HAI</span>' : ''}</span><span class="num">${esc(`${v.n} · ${v.tt}`)}</span>${v.price ? `<small class="mut">${esc(money(v.price))} €</small>` : ''}</button>`).join('')}</div><p class="small">Fonte: AnimeClick.it</p><button class="btn" data-a="acvarback">Indietro</button>`
+    : `<p>Su AnimeClick non ci sono variant di ${esc(o.nome)}.</p><button class="btn" data-a="acvarback">Indietro</button>`;
+}
+async function acVarSave(k) {
+  const job = UI.sh;
+  const v = job?.k === 'acvar' ? job.list?.[k] : null;
+  if (!v || job.busy) return;
+  job.busy = true;
+  const op = job.op, code = job.info.isbn;
+  let e, n;
+  if (v.mine) {
+    // già in libreria: le colleghiamo il codice, così la prossima scansione la apre subito
+    e = S.ed[v.mine.e.id]; n = v.mine.n;
+    await put('edizioni', e.id, { ...e, items: (e.items || []).map((i) => (+i.n === n ? { ...i, isbn: code } : i)) });
+  } else {
+    e = eds(op).find(isVar);
+    if (!e) {
+      const id = uid((S.opere[op]?.nome || '') + ' variant');
+      const reg = eds(op).find((x) => x.tipo === 'regolare');
+      await put('edizioni', id, { opera: op, nome: 'Variant e limited', tipo: 'variant', editore: reg?.editore || '', lingua: 'Italiano', items: [], ordine: eds(op).length + 1 });
+      e = S.ed[id];
+    }
+    n = Math.max(0, ...nums(e)) + 1;
+    const items = [...(e.items || []), { n, t: v.tt.slice(0, 120), vol: v.n, acId: String(v.id), ed: e.editore || '', isbn: code }];
+    items.sort((a, b) => (Number(a.vol) || 0) - (Number(b.vol) || 0) || a.n - b.n);
+    await put('edizioni', e.id, { ...e, items });
+  }
+  e = S.ed[e.id];
+  await setCopy(e, n, 'Regolare', { own: job.own, wish: !job.own, isbn: code });
+  closeSheet();
+  UI.tab = 'libreria'; UI.op = op; UI.ed = e.id;
+  if (location.hash !== '#libreria') history.replaceState(null, '', '#libreria');
+  render(); scrollTo(0, 0);
+  note(`Aggiunta: ${label(e, n)}`);
+  fetchPrices(e);
+  const id = e.id + '_' + n;
+  if (!S.cover[id]) {
+    try { const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/ac`, {}); if (r.cover) { S.cover[id] = r.cover; render(); } } catch {}
+  }
 }
 async function saveAdd(d) {
   const info = UI.sh.info, e = S.ed[d.ed];
@@ -2049,6 +2128,9 @@ document.addEventListener('click', async (ev) => {
     case 'varsync': varSync(); break;
     case 'acupd': acUpdate(e); break;
     case 'acadd': acAddPicked(e); break;
+    case 'acvar': acVarPick(); break;
+    case 'acvarsel': acVarSave(+b.dataset.k); break;
+    case 'acvarback': { const j = UI.sh; if (j?.k === 'acvar') { UI.sh = { k: 'add', info: j.info, own: j.own }; drawAdd(j.op); } break; }
     case 'itdel': {
       const n = +b.dataset.n, back = UI.sh?.back;
       if (UI.delN !== n) { UI.delN = n; reopenBack(back); break; }

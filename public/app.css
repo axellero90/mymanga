@@ -369,3 +369,8 @@ input[type=color]{min-height:44px;width:100%;border-radius:10px;border:0;backgro
 .rc-go.add small{color:#ffb15c;font-weight:650}
 .sqs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .sqs .chip{font:inherit;font-size:13px;padding:6px 12px;border-radius:999px;border:0;background:var(--card2);color:var(--ink);cursor:pointer}
+
+/* 1.22: griglia «È una variant» con le copertine di AnimeClick */
+.acvg{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));margin:12px 0}
+.acvg .cover img{position:relative;z-index:1}
+.acvg .cv small.mut{font-size:11px;margin-top:-4px}

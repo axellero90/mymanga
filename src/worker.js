@@ -56,8 +56,8 @@ const SECURITY_HEADERS = {
   // la fotocamera serve allo scanner dei codici a barre
   'permissions-policy': 'camera=(self), geolocation=(), microphone=()',
 };
-// immagini delle anteprime nella ricerca copertine (Google Books, Open Library); lettore di codici a barre di riserva da jsDelivr
-const PAGE_CSP = "default-src 'self'; img-src 'self' data: blob: https://img2.libreriauniversitaria.it https://books.google.com https://*.googleusercontent.com https://covers.openlibrary.org https://archive.org https://*.archive.org https://images-na.ssl-images-amazon.com https://m.media-amazon.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+// immagini delle anteprime nella ricerca copertine (Google Books, Open Library) e nella griglia delle variant (AnimeClick); lettore di codici a barre di riserva da jsDelivr
+const PAGE_CSP = "default-src 'self'; img-src 'self' data: blob: https://img2.libreriauniversitaria.it https://books.google.com https://*.googleusercontent.com https://covers.openlibrary.org https://archive.org https://*.archive.org https://images-na.ssl-images-amazon.com https://m.media-amazon.com https://www.animeclick.it https://animeclick.it; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 function withHeaders(res, extra) {
   const r = new Response(res.body, res);

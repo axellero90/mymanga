@@ -97,7 +97,8 @@ export async function groups(ctx) {
 export const VARIANT_RE = /variant|limited|special edition|deluxe|celebration|anniversar|collector|foil|cover edition/i;
 export async function variants(ctx) {
   const { rows } = await loadRows(ctx, ctx.params.opera, ctx.url.searchParams.get('refresh') === '1');
-  return json({ variants: rows.filter((r) => r.n != null && !r.reprint && VARIANT_RE.test(r.prefix)).map(({ id, prefix, n, img }) => ({ id, prefix, n, hasCover: !!img })) });
+  // anche titolo, miniatura e prezzo: servono alla griglia «È una variant» dopo una scansione
+  return json({ variants: rows.filter((r) => r.n != null && !r.reprint && VARIANT_RE.test(r.prefix)).map(({ id, t, prefix, n, img, price }) => ({ id, t, prefix, n, hasCover: !!img, img: img || null, price: price ?? null })) });
 }
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();

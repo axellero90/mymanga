@@ -319,6 +319,9 @@ await step('lettura: capitoli per volume da Wikipedia, ultimo capitolo da MangaU
 await step('variant: elenco da AnimeClick e copertina di ogni variant', async () => {
   const v = ok(await me('GET', '/api/ac/one-piece/variants')).variants;
   assert.deepEqual(v.map((x) => [x.prefix, x.n]), [['One Piece Variant', 111], ['One Piece Limited Edition', 114]]);
+  // per la griglia «È una variant» dopo una scansione: titolo e miniatura (solo da animeclick.it)
+  assert.ok(v.every((x) => x.t && 'price' in x && (x.img === null || /^https:\/\/(www\.)?animeclick\.it\//.test(x.img))));
+  assert.ok(v.some((x) => x.img));
   const d = await all();
   ok(await me('PUT', '/api/doc/edizioni/op-var', { opera: 'one-piece', nome: 'Variant', tipo: 'variant', items: [{ n: 1, t: 'Variant', vol: 111, acId: '5111' }, { n: 2, t: 'Limited Edition', vol: 114, acId: '5114' }] }));
   const r = ok(await me('POST', '/api/cover/op-var_2/ac', {}));
