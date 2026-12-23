@@ -384,6 +384,12 @@ await step('spin-off: i volumi nuovi dalla scheda AnimeClick a parte (One Piece 
   ok(await me('POST', `/api/cover/${e.id}_${n}/fetch`, { url: 'https://www.animeclick.it/immagini/manga/x/edizioni/c-6.jpg' }));
   assert.ok(ok(await me('POST', `/api/cover/${e.id}_${n}/hd`, {})).hd);
   assert.ok(calls().some((u) => u.endsWith('/fumetto/one-piece-campus-6')));
+  // la copertina ufficiale minuscola non si usa
+  const n1 = e.items.find((i) => i.t === 'One Piece Campus 1').n;
+  ok(await me('POST', `/api/cover/${e.id}_${n1}/fetch`, { url: 'https://www.animeclick.it/immagini/manga/x/edizioni/c-1.jpg' }));
+  assert.ok(!ok(await me('POST', `/api/cover/${e.id}_${n1}/hd`, {})).hd);
+  assert.ok(calls().some((u) => u.endsWith('/fumetto/one-piece-campus-1')));
+  assert.equal((await me('GET', `/api/cover/${e.id}_${n1}/hd`)).status, 404);
   const { pick, target } = await import('../src/starcomics.js');
   const l = ['one-piece-111-variant-cover-edition', 'one-piece-111', 'young-87-one-piece-2', 'one-piece-party-1-one-piece-party-1'];
   assert.equal(pick(l, 'one-piece', 111, ''), 'one-piece-111');

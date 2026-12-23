@@ -5,6 +5,12 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.25.1', date: '2026-12-23', title: 'Copertine ufficiali troppo piccole',
+    groups: [['Copertine', [
+      'Tenendo premuto su alcuni volumi (molti One Piece tra il 45 e il 94, One Piece Party 1-5) la copertina ufficiale era più piccola di quella normale: ora l\'app non la usa più.',
+    ]]],
+  },
+  {
     version: '1.25', date: '2026-12-23', title: 'Copertine nitide e ferme',
     groups: [['Copertine', [
       'Le copertine non si ricaricano più a ogni aggiornamento o quando torni nell\'app: quelle già caricate restano al loro posto.',
@@ -1511,7 +1517,7 @@ function showAccount() {
 const HD = new Map(); // id → versione in alta definizione ('' = non c'è)
 let peekId = '';
 // scarica l'immagine prima di mostrarla, così la copertina non sparisce mentre arriva
-const preload = (u) => new Promise((done, ko) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().then(done, done) : done()); i.onerror = ko; i.src = u; });
+const preload = (u) => new Promise((done, ko) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().then(() => done(i), () => done(i)) : done(i)); i.onerror = ko; i.src = u; });
 async function sharpen(e, n) {
   const id = e.id + '_' + n, c = S.cover[id];
   if (!c || /foto/.test(c.source || '')) return;
@@ -1532,7 +1538,10 @@ async function sharpen(e, n) {
       }
     }
     const v = HD.get(key);
-    if (v) { const u = hdUrl(v); await preload(u); show(u); }
+    if (v) {
+      const u = hdUrl(v), big = await preload(u), now = peekId === id && $('#peek:not([hidden]) .cover img');
+      if (now && big.naturalWidth > now.naturalWidth) show(u); // mai al posto di una più grande
+    }
   } catch {}
 }
 function peek(e, n) {

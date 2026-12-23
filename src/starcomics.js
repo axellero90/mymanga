@@ -7,7 +7,8 @@ const UA = { 'user-agent': 'MyManga/1.0 (collezione personale)' };
 const doFetch = (ctx) => ctx.env.FETCH || fetch;
 export const slug = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '-').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const KINDS = ['variant', 'limited', 'celebration', 'collector'];
-const IMG_RE = /^https:\/\/www\.starcomics\.com\/files\/immagini\/fumetti-cover\/[A-Za-z0-9%_.~-]+$/;
+// solo le immagini «…-1200px»: per molti volumi vecchi (One Piece 45-94, Party 1-5) quella ufficiale è larga appena 184 px
+const IMG_RE = /^https:\/\/www\.starcomics\.com\/files\/immagini\/fumetti-cover\/[A-Za-z0-9%_.~-]+-1200px(?:-\d+)?$/;
 
 // testo di una pagina; '' se non esiste (404). Se il sito non risponde lancia un errore, così si riprova un'altra volta
 async function page(ctx, path) {
@@ -75,7 +76,8 @@ export async function resolveHd(ctx, id, op, ed, item, n) {
   if (!t) return null;
   const k = JSON.stringify(t); // se il volume cambia titolo o numero si cerca di nuovo
   const cur = await ctx.db.prepare("SELECT k, url, updated_at, updated_at > datetime('now', '-14 days') AS fresh FROM covers_hd WHERE id = ?").bind(id).first();
-  if (cur && cur.k === k && (cur.url || cur.fresh)) return cur.url ? cur.updated_at : null;
+  // un indirizzo salvato prima di escludere le immagini piccole non vale più: si cerca di nuovo
+  if (cur && cur.k === k && (cur.url ? IMG_RE.test(cur.url) : cur.fresh)) return cur.url ? cur.updated_at : null;
   let url;
   try { url = await find(ctx, t); } catch { return null; }
   await ctx.db.prepare("INSERT INTO covers_hd (id, k, url, updated_at) VALUES (?,?,?, datetime('now')) ON CONFLICT(id) DO UPDATE SET k = excluded.k, url = excluded.url, updated_at = excluded.updated_at").bind(id, k, url).run();

@@ -111,6 +111,7 @@ export async function mockFetch(input, init = {}) {
   if (h === 'jumpg-webapi.tokyo-cdn.com' && p === '/api/title_list/allV2') return js({ success: { allTitlesViewV2: { AllTitlesGroup: [{ theTitle: 'One Piece', titles: [{ titleId: 100020, name: 'One Piece', language: 'ENGLISH' }, { titleId: 100021, name: 'One Piece', language: 'SPANISH' }] }, { theTitle: 'One-Punch Man', titles: [{ titleId: 100009, name: 'One-Punch Man' }] }] } } });
   if (h === 'api.mangaupdates.com' && p === '/v1/releases/search') return js({ results: [{ record: { chapter: '30', release_date: '2026-11-24' } }, { record: { chapter: '31', release_date: '2026-12-01' } }] });
   if (h === 'www.starcomics.com' && p.startsWith('/files/immagini/fumetti-cover/')) return new Response(jpeg(20000), { headers: { 'content-type': 'image/jpeg' } });
+  if (h === 'www.starcomics.com' && p === '/fumetto/one-piece-campus-1') return html('<meta property="og:image" content="https://www.starcomics.com/files/immagini/fumetti-cover/campus1-jpg-1" />'); // ufficiale ma minuscola
   if (h === 'www.starcomics.com' && p.startsWith('/fumetto/')) return html(`<meta property="og:image" content="https://www.starcomics.com/files/immagini/fumetti-cover/${p.slice(9)}-1200px" />`);
   if (h === 'www.starcomics.com') return SC[p + url.search] ? html(SC[p + url.search]) : new Response('Ops', { status: 404 });
   if (h === 'www.animeclick.it' && p === '/cerca' && url.searchParams.get('name') === 'One Piece Campus') return html('<a href="/manga/40562/one-piece-gakuen">One Piece Campus</a>');
