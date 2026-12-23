@@ -3,6 +3,7 @@
 // solo l'elenco ridotto: titolo, numero, copertina. Uso personale, citando la fonte nell'app.
 import { bad, notFound, json, readJson } from './lib.js';
 import { checkId } from './library.js';
+import { resolveHd } from './starcomics.js';
 import { downloadImage, saveCover, coverParts, lookupIsbn, normIsbn, sizes } from './covers.js';
 
 const UA = { 'user-agent': 'MyManga/1.0 (collezione personale; legge la pagina edizioni al massimo ogni 12 ore)' };
@@ -456,11 +457,16 @@ export async function hdCover(ctx) {
   const c = coverParts(ctx.params.id);
   const cur = await ctx.db.prepare('SELECT length(b64) AS len, source FROM covers WHERE id = ?').bind(c.id).first();
   if (!cur) throw notFound('Copertina non trovata');
-  if (/foto| hd$/.test(cur.source || '')) return json({ cover: null });
-  const row = await ctx.db.prepare('SELECT opera, data FROM edizioni WHERE id = ?').bind(c.ed).first();
+  // una foto fatta da te resta quella
+  if (/foto/.test(cur.source || '')) return json({ cover: null });
+  const row = await ctx.db.prepare('SELECT e.opera, e.data, o.data AS op FROM edizioni e LEFT JOIN opere o ON o.id = e.opera WHERE e.id = ?').bind(c.ed).first();
   if (!row) throw notFound('Edizione non trovata');
   const ed = JSON.parse(row.data);
   const item = ['speciale', 'mondo', 'variant'].includes(ed.tipo) ? (ed.items || []).find((i) => Number(i.n) === c.n) : null;
+  // copertina ufficiale Star Comics (1200 px): quella della griglia resta com'è
+  const hd = await resolveHd(ctx, c.id, JSON.parse(row.op || '{}'), ed, item, c.n);
+  if (hd) return json({ cover: null, hd });
+  if (/ hd$/.test(cur.source || '')) return json({ cover: null });
   const urls = [];
   // AnimeClick: l'immagine intera del volume collegato
   try {
@@ -489,7 +495,34 @@ export async function hdCover(ctx) {
 // Tutti i volumi della pagina edizioni (per scegliere cosa aggiungere a un'edizione speciale)
 export async function rowsList(ctx) {
   const r = await loadRows(ctx, ctx.params.opera, ctx.url.searchParams.get('refresh') === '1');
-  return json({ stale: !!r.stale, rows: r.rows.map(({ id, t, prefix, n, reprint, img }) => ({ id, t, prefix, n, reprint, cover: !!img })) });
+  const out = r.rows.map(({ id, t, prefix, n, reprint, img }) => ({ id, t, prefix, n, reprint, cover: !!img }));
+  const ed = ctx.url.searchParams.get('ed');
+  if (ed) out.push(...(await ownWorks(ctx, ctx.params.opera, checkId(ed, 'Edizione'))).filter((x) => !out.some((y) => y.id === x.id)));
+  return json({ stale: !!r.stale, rows: out });
+}
+// Spin-off che hai già in un'edizione (per esempio One Piece Campus): su AnimeClick sono opere a parte, con la loro pagina.
+// Si legge anche quella, così si vedono i volumi nuovi. «own» è il titolo con cui l'app li raggruppa.
+async function ownWorks(ctx, operaId, edId) {
+  const row = await ctx.db.prepare('SELECT e.data AS ed, o.data AS op FROM edizioni e JOIN opere o ON o.id = e.opera WHERE e.id = ? AND e.opera = ?').bind(edId, operaId).first();
+  if (!row) return [];
+  const ed = JSON.parse(row.ed), serie = JSON.parse(row.op).nome || '';
+  if (ed.tipo !== 'speciale') return [];
+  const bases = new Map();
+  for (const i of ed.items || []) {
+    if (!+i.nv && !/\d\s*$/.test(i.t || '')) continue; // solo quelli in più volumi
+    const b = baseT(i.t);
+    if (norm(b)) bases.set(norm(b), b);
+  }
+  const lists = await Promise.all([...bases.values()].slice(0, 10).map(async (b) => {
+    const names = norm(b).startsWith(norm(serie)) ? [b] : [`${serie} ${b}`, b];
+    const w = parseSearch(await getHtml(ctx, 'https://www.animeclick.it/cerca?name=' + encodeURIComponent(names[0])))
+      .find((x) => x.kind === 'manga' && names.some((t) => norm(t) === norm(x.title)));
+    if (!w) return [];
+    const rel = await rowsFor(ctx, operaId + '~' + w.kind + w.id, editionsUrl(w.url), true).catch(() => null);
+    return (rel?.rows || []).filter((x) => x.n != null && names.some((t) => norm(t) === norm(x.prefix)))
+      .map(({ id, t, prefix, n, reprint, img }) => ({ id, t, prefix, n, reprint, cover: !!img, own: b }));
+  }));
+  return lists.flat();
 }
 
 // Annulla l'ultimo «Carica da AnimeClick» della serie: rimette le edizioni com'erano e toglie quelle create

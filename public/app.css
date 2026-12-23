@@ -171,7 +171,7 @@ em{font-style:normal;color:var(--acc);font-weight:650}
 
 /* anteprima tenendo premuto */
 #peek{position:fixed;inset:0;z-index:60;overscroll-behavior:contain;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);animation:fade .15s ease-out}
-#peek .cover{width:min(66vw,320px);border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.5);animation:pop .18s ease-out}
+#peek .cover{width:min(84vw,480px,46vh);border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.5);animation:pop .18s ease-out}
 #peek .cover .ph b{font-size:64px}#peek .cover .ph small{font-size:14px}
 #peek .cap{text-align:center;color:#fff;max-width:340px}
 #peek .cap h3{font-size:22px}#peek .cap p{margin:4px 0 0;opacity:.8;font-size:14px}

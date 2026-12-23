@@ -3,6 +3,7 @@ import { HttpError, json } from './lib.js';
 import * as auth from './auth.js';
 import * as lib from './library.js';
 import * as cov from './covers.js';
+import { getHd } from './starcomics.js';
 import * as bk from './backup.js';
 import * as ac from './animeclick.js';
 import * as rd from './reading.js';
@@ -42,6 +43,7 @@ const routes = [
   ['POST', '/api/read/:opera/sync', rd.sync],
   ['POST', '/api/cover/:id/ac', ac.cover],
   ['POST', '/api/cover/:id/hd', ac.hdCover],
+  ['GET', '/api/cover/:id/hd', getHd],
 
   ['GET', '/api/backup', bk.backupDownload],
   ['POST', '/api/backup/restore', bk.backupRestore],

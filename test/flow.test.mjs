@@ -124,8 +124,16 @@ await step('cerca copertina: dall\'ISBN (seguendo il reindirizzamento consentito
   const r = ok(await me('POST', '/api/cover/op-blu_12/fetch', { isbn: '9788822600011' }));
   assert.equal(r.cover.source, 'covers.openlibrary.org');
   assert.ok(calls().some((u) => u.endsWith('/b/id/123-L.jpg')), 'prova prima la copertina grande');
-  // ingrandendo: cerca una versione più grande; se non c'è non cambia niente e non riprova
-  assert.equal(ok(await me('POST', '/api/cover/op-blu_12/hd', {})).cover, null);
+  // ingrandendo: copertina ufficiale Star Comics, senza toccare quella della griglia
+  const hd = ok(await me('POST', '/api/cover/op-blu_12/hd', {}));
+  assert.equal(hd.cover, null);
+  assert.ok(hd.hd, 'trovata in alta definizione');
+  assert.ok(calls().some((u) => u.endsWith('/fumetto/young-97-one-piece-12')));
+  const im = await me('GET', '/api/cover/op-blu_12/hd');
+  assert.equal(im.status, 200); assert.equal(im.data.length, 20000);
+  assert.match(im.headers.get('cache-control'), /immutable/);
+  assert.equal((await anon('GET', '/api/cover/op-blu_12/hd')).status, 401);
+  assert.equal((await me('GET', '/api/cover/op-blu_99/hd')).status, 404);
   const n0 = calls().length;
   assert.equal(ok(await me('POST', '/api/cover/op-blu_12/hd', {})).cover, null);
   assert.equal(calls().length, n0, 'già provato: non riscarica');
@@ -363,6 +371,29 @@ await step('variant: elenco da AnimeClick e copertina di ogni variant', async ()
   assert.ok(cv.find((c) => c.id === 'op-spinoff_1') && !cv.find((c) => c.id === 'op-var_2'));
   assert.equal((await me('POST', '/api/cover/op-var_2/move', { to: '../x' })).status, 400);
   assert.ok(d.edizioni.length >= 12);
+});
+
+await step('spin-off: i volumi nuovi dalla scheda AnimeClick a parte (One Piece Campus oltre il 6); alta definizione per titolo e per variant', async () => {
+  ok(await me('PUT', '/api/doc/edizioni/op-spin-test', { opera: 'one-piece', nome: 'Spin-off', tipo: 'speciale', editore: 'Star Comics', lingua: 'Italiano', items: [{ n: 1, t: 'One Piece Campus 1' }, { n: 2, t: 'One Piece Campus 6' }, { n: 3, t: 'One Piece Campus', nv: 7, nt: 7 }] }));
+  const e = (await all()).edizioni.find((x) => x.id === 'op-spin-test');
+  const rows = ok(await me('GET', `/api/ac/one-piece/rows?refresh=1&ed=${e.id}`)).rows.filter((r) => r.own);
+  assert.deepEqual(rows.map((r) => r.n), [1, 6, 7, 8]);
+  assert.ok(rows.every((r) => r.own === 'One Piece Campus'));
+  assert.ok(!ok(await me('GET', '/api/ac/one-piece/rows')).rows.some((r) => r.own));
+  const n = e.items.find((i) => i.t === 'One Piece Campus 6').n;
+  ok(await me('POST', `/api/cover/${e.id}_${n}/fetch`, { url: 'https://www.animeclick.it/immagini/manga/x/edizioni/c-6.jpg' }));
+  assert.ok(ok(await me('POST', `/api/cover/${e.id}_${n}/hd`, {})).hd);
+  assert.ok(calls().some((u) => u.endsWith('/fumetto/one-piece-campus-6')));
+  const { pick, target } = await import('../src/starcomics.js');
+  const l = ['one-piece-111-variant-cover-edition', 'one-piece-111', 'young-87-one-piece-2', 'one-piece-party-1-one-piece-party-1'];
+  assert.equal(pick(l, 'one-piece', 111, ''), 'one-piece-111');
+  assert.equal(pick(l, 'one-piece', 111, 'variant'), 'one-piece-111-variant-cover-edition');
+  assert.equal(pick(l, 'one-piece', 11, ''), null);
+  assert.equal(pick(l, 'one-piece-party', 1, ''), 'one-piece-party-1-one-piece-party-1');
+  assert.deepEqual(target({ nome: 'One Piece' }, { tipo: 'speciale', lingua: 'Italiano' }, { t: 'One Piece Campus', nv: 7 }, 9), { series: ['one-piece-campus'], n: 7, kind: '' });
+  assert.equal(target({ nome: 'Dandadan' }, { tipo: 'regolare', editore: 'J-POP' }, null, 1), null);
+  assert.equal(target({ nome: 'One Piece' }, { tipo: 'regolare', editore: 'La Gazzetta dello Sport' }, null, 1), null);
+  ok(await me('DELETE', '/api/doc/edizioni/op-spin-test'));
 });
 
 await step('Io sono One Piece: due edizioni da 3 volumi; copertina dal codice via Libreria Universitaria', async () => {

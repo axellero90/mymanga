@@ -47,6 +47,13 @@ ${frRow(3089500, `${FR} Variant 1`)}${frRow(3090100, `${FR} Variant Popstore 3`)
 ${frRow(18000, `${FR} - Art Works`)}${frRow(19410, `${FR} - Official Fanbook`)}${frRow(3089600, `${FR}  1 (1&deg; Ristampa)`)}</table>`;
 const FR_ANTH = `<table>${frRow(4000001, `${FR} - Anthology`)}</table>`;
 const FR_NOVEL = `<table>${frRow(4100001, `${FR}: preludio`)}</table>`;
+// Star Comics: elenco di una serie (20 per pagina, con i consigliati in fondo) e scheda di un volume
+const SC = {
+  '/titoli-fumetti/one-piece': '<a href="/fumetto/one-piece-111-variant-cover-edition"></a><a href="/fumetto/one-piece-111">x</a><a href="/fumetto/blue-box-17">x</a><a href="/titoli-fumetti/one-piece?pagina=2">2</a>',
+  '/titoli-fumetti/one-piece?pagina=2': '<a href="https://www.starcomics.com/fumetto/young-87-one-piece-2">x</a><a href="/fumetto/young-97-one-piece-12">x</a>',
+  '/titoli-fumetti/one-piece-campus': [1, 2, 3, 4, 5, 6, 7].map((n) => `<a href="/fumetto/one-piece-campus-${n}">x</a>`).join(''),
+};
+const CAMPUS_ED = `<table>${[1, 6, 7, 8].map((n) => `<tr><td><img src="https://www.animeclick.it/immagini/manga/One_Piece_Gakuen/edizioni/c-${n}.jpg"></td><td><a href="/edizione/31066${n}0/one-piece-campus">One Piece Campus ${n}</a></td><td>6,50 &euro;</td></tr>`).join('')}</table>`;
 const html = (t) => new Response(t, { headers: { 'content-type': 'text/html; charset=utf-8' } });
 
 // Wikipedia (pagine "List of … chapters"), MangaUpdates e MANGA Plus
@@ -103,6 +110,11 @@ export async function mockFetch(input, init = {}) {
   if (h === 'jumpg-webapi.tokyo-cdn.com' && url.searchParams.get('title_id') === '100020') return js({ success: { titleDetailView: { title: { titleId: 100020, name: 'One Piece' }, nextTimeStamp: 4102444800, chapterListGroup: [{ firstChapterList: [{ name: '#001', startTimeStamp: 1546300800 }], lastChapterList: [{ name: '#1168', chapterId: 1023168, startTimeStamp: 1764000000 }, { name: '#1170', chapterId: 1023170, subTitle: 'Capitolo', startTimeStamp: 1765000000 }] }] } } });
   if (h === 'jumpg-webapi.tokyo-cdn.com' && p === '/api/title_list/allV2') return js({ success: { allTitlesViewV2: { AllTitlesGroup: [{ theTitle: 'One Piece', titles: [{ titleId: 100020, name: 'One Piece', language: 'ENGLISH' }, { titleId: 100021, name: 'One Piece', language: 'SPANISH' }] }, { theTitle: 'One-Punch Man', titles: [{ titleId: 100009, name: 'One-Punch Man' }] }] } } });
   if (h === 'api.mangaupdates.com' && p === '/v1/releases/search') return js({ results: [{ record: { chapter: '30', release_date: '2026-11-24' } }, { record: { chapter: '31', release_date: '2026-12-01' } }] });
+  if (h === 'www.starcomics.com' && p.startsWith('/files/immagini/fumetti-cover/')) return new Response(jpeg(20000), { headers: { 'content-type': 'image/jpeg' } });
+  if (h === 'www.starcomics.com' && p.startsWith('/fumetto/')) return html(`<meta property="og:image" content="https://www.starcomics.com/files/immagini/fumetti-cover/${p.slice(9)}-1200px" />`);
+  if (h === 'www.starcomics.com') return SC[p + url.search] ? html(SC[p + url.search]) : new Response('Ops', { status: 404 });
+  if (h === 'www.animeclick.it' && p === '/cerca' && url.searchParams.get('name') === 'One Piece Campus') return html('<a href="/manga/40562/one-piece-gakuen">One Piece Campus</a>');
+  if (h === 'www.animeclick.it' && p === '/manga/40562/one-piece-gakuen/edizioni') return html(CAMPUS_ED);
   if (h === 'www.animeclick.it' && p === '/cerca' && /kaiju/i.test(url.searchParams.get('name') || '')) return html(KJ_SEARCH);
   if (h === 'www.animeclick.it' && p === '/manga/99001/kaiju-n-8') return html(KJ_INFO);
   if (h === 'www.animeclick.it' && p === '/manga/99001/kaiju-n-8/edizioni') return html(KJ_ED);

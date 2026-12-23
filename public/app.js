@@ -5,6 +5,16 @@ import { scanDialog } from '/scan.js';
 // ======================= versioni =======================
 const CHANGELOG = [
   {
+    version: '1.25', date: '2026-12-23', title: 'Copertine nitide e ferme',
+    groups: [['Copertine', [
+      'Le copertine non si ricaricano più a ogni aggiornamento o quando torni nell\'app: quelle già caricate restano al loro posto.',
+      'Tenendo premuto su un volume Star Comics arriva la copertina ufficiale in alta definizione (1200 px), e l\'anteprima è più grande. Le foto fatte da te non cambiano.',
+    ]], ['Spin-off', [
+      '«Aggiorna da AnimeClick» trova anche i volumi nuovi degli spin-off che hai già (One Piece Campus, Party…), che su AnimeClick hanno una scheda a parte. Prima non li proponeva.',
+      'Inserito il codice ISBN di One Piece Campus 7.',
+    ]]],
+  },
+  {
     version: '1.24', date: '2026-12-20', title: 'Qualsiasi serie da AnimeClick',
     groups: [['Libreria', [
       'Nuovo «+ Aggiungi da AnimeClick»: cerchi il titolo e la serie arriva in un tocco con tutte le edizioni italiane, le variant e i volumi speciali. Le prime copertine si scaricano da sole.',
@@ -736,7 +746,7 @@ function setCopy(e, n, v, patch) {
   return empty ? (S.copie[id] ? del('copie', id) : Promise.resolve()) : put('copie', id, d);
 }
 async function refresh() {
-  try { await load(); if ($('#sheet').hidden) render(); } catch {}
+  try { await load(); if ($('#sheet').hidden) render(true); } catch {}
 }
 
 // ======================= viste =======================
@@ -779,14 +789,39 @@ const progSum = (o) => { let own = 0; for (const e of eds(o.id)) if (e.tipo !== 
 const progOp = (o) => { let own = 0, tot = 0; for (const e of eds(o.id)) { const p = prog(e); own += p.own; tot += p.tot; } return { own, tot }; };
 const progHtml = (p) => `<span class="prog${p.tot && p.own >= p.tot ? ' full' : ''}"><span class="bar"><i style="width:${pct(p)}%"></i></span><span class="pn"><b>${p.own}</b>/${p.tot}</span></span>`;
 
-function render() {
+// Ridisegna un riquadro riusando le copertine già caricate: ricreandole da zero lampeggiavano a ogni aggiornamento
+const POOL = new Map(); // immagine (html) → elementi già caricati
+const POOL_SEL = 'img[src^="/api/cover/"],.glow,.bgi';
+function paint(box, html) {
+  for (const el of box.querySelectorAll(POOL_SEL)) {
+    if (el.tagName === 'IMG' && !(el.complete && el.naturalWidth)) continue;
+    const k = el.outerHTML, l = POOL.get(k) || [];
+    if (!l.includes(el)) l.push(el);
+    POOL.delete(k); POOL.set(k, l); // le più recenti in fondo
+  }
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  for (const el of tmp.querySelectorAll(POOL_SEL)) {
+    const k = el.outerHTML, l = POOL.get(k);
+    const i = l ? l.findIndex((x) => !x.isConnected || box.contains(x)) : -1;
+    if (i < 0) continue;
+    el.replaceWith(l[i]); l.splice(i, 1);
+    if (!l.length) POOL.delete(k);
+  }
+  box.replaceChildren(...tmp.childNodes);
+  for (const k of POOL.keys()) { if (POOL.size <= 300) break; POOL.delete(k); }
+}
+let lastHtml = '', lastEl = null;
+// quiet: aggiornamento in sottofondo, se non è cambiato niente la pagina non si tocca
+function render(quiet) {
   if (!loaded) return;
   index();
   $('#search').hidden = !(UI.tab === 'libreria' && !UI.op && UI.find);
   $('#findBtn').hidden = !(UI.tab === 'libreria' && !UI.op);
   $('#findBtn').setAttribute('aria-pressed', UI.find ? 'true' : 'false');
-  $('#view').innerHTML = UI.tab === 'mancanti' ? vMiss() : UI.tab === 'statistiche' ? vStat() : UI.tab === 'wishlist' ? vWish() : UI.tab === 'impostazioni' ? vSet()
+  const html = UI.tab === 'mancanti' ? vMiss() : UI.tab === 'statistiche' ? vStat() : UI.tab === 'wishlist' ? vWish() : UI.tab === 'impostazioni' ? vSet()
     : UI.ed && S.ed[UI.ed] ? vEd() : UI.op && S.opere[UI.op] ? vOp() : vHome();
+  if (!(quiet === true && html === lastHtml && lastEl && lastEl === $('#view').firstElementChild)) { paint($('#view'), html); lastHtml = html; lastEl = $('#view').firstElementChild; }
   for (const a of document.querySelectorAll('nav a')) a.setAttribute('aria-current', a.getAttribute('href') === '#' + UI.tab ? 'page' : 'false');
 }
 
@@ -1309,7 +1344,7 @@ async function acUpdate(e) {
   UI.sh = job;
   openSheet('Aggiorna da AnimeClick', '<p class="small">Cerco su AnimeClick i volumi che non hai ancora in libreria…</p>');
   let rows;
-  try { rows = (await api('GET', `/api/ac/${encodeURIComponent(e.opera)}/rows?refresh=1`)).rows; }
+  try { rows = (await api('GET', `/api/ac/${encodeURIComponent(e.opera)}/rows?refresh=1&ed=${encodeURIComponent(e.id)}`)).rows; }
   catch (err) { if (UI.sh === job) $('#shB').innerHTML = `<p class="err">${esc(err.message)}</p>`; return; }
   const all = eds(e.opera), on = nrm(o.nome);
   const ids = new Set(all.flatMap((x) => [...(x.items || []).map((i) => String(i.acId || '')), ...(x.exclude || [])]).filter(Boolean));
@@ -1322,8 +1357,10 @@ async function acUpdate(e) {
   // le serie numerate lunghe (o col titolo della serie e basta) sono edizioni normali, non volumi speciali
   const isRegular = (r) => r.n != null && (maxN[r.prefix] > 6 || nrm(r.prefix) === on);
   const words = nrm(e.nome).split(' ').filter((w) => w.length > 2 && !['volumi', 'speciali', 'edizione', 'altri'].includes(w));
-  const cands = rows.filter((r) => !r.reprint && !ids.has(r.id) && !(r.n != null && linked.has(r.prefix)) && !isRegular(r) && !/variant|limited|celebration|anniversar/i.test(r.prefix) && !titles.has(strip(r.t)) && !keys.some((k) => sameKey(k, itemKey(r.n != null ? r.prefix : r.t, r.n, o.nome))))
+  const cands = rows.filter((r) => !r.reprint && !ids.has(r.id) && (r.own || (!(r.n != null && linked.has(r.prefix)) && !isRegular(r)) && !/variant|limited|celebration|anniversar/i.test(r.prefix)) && !titles.has(strip(r.t)) && !keys.some((k) => sameKey(k, itemKey(r.n != null ? r.prefix : r.t, r.n, o.nome))))
     .map((r) => {
+      // spin-off che hai già: stesso titolo, così finisce nello stesso gruppo
+      if (r.own) return { ...r, tt: r.own, nv: r.n, nt: maxN[r.prefix], pre: true };
       let t = r.n != null ? r.prefix : r.t;
       if (nrm(t).startsWith(on)) t = t.slice(String(o.nome).length).replace(/^[\s\-–:]+/, '') || t;
       return { ...r, tt: t, nv: r.n != null && maxN[r.prefix] > 1 ? r.n : null, nt: r.n != null && maxN[r.prefix] > 1 ? maxN[r.prefix] : null, pre: words.some((w) => nrm(r.t).includes(w)) };
@@ -1471,18 +1508,31 @@ function showAccount() {
 
 // ---------- anteprima: tenendo premuto su una copertina ----------
 // copertina più nitida: una volta per copertina, quando la ingrandisci
-const HD_TRIED = new Set();
+const HD = new Map(); // id → versione in alta definizione ('' = non c'è)
+let peekId = '';
+// scarica l'immagine prima di mostrarla, così la copertina non sparisce mentre arriva
+const preload = (u) => new Promise((done, ko) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().then(done, done) : done()); i.onerror = ko; i.src = u; });
 async function sharpen(e, n) {
   const id = e.id + '_' + n, c = S.cover[id];
-  if (!c || HD_TRIED.has(id) || / hd$|foto/.test(c.source || '')) return;
-  HD_TRIED.add(id);
+  if (!c || /foto/.test(c.source || '')) return;
+  const key = id + '|' + c.updated_at;
+  const show = (u) => { const img = peekId === id && $('#peek:not([hidden]) .cover img'); if (img) img.src = u; };
+  const hdUrl = (v) => `/api/cover/${encodeURIComponent(id)}/hd?v=${encodeURIComponent(v)}`;
   try {
-    const r = await api('POST', `/api/cover/${encodeURIComponent(id)}/hd`, {});
-    if (!r.cover) return;
-    S.cover[id] = r.cover;
-    const img = $('#peek:not([hidden]) .cover img');
-    if (img) img.src = coverOf(e, n);
-    render();
+    if (!HD.has(key)) {
+      HD.set(key, '');
+      let r;
+      try { r = await api('POST', `/api/cover/${encodeURIComponent(id)}/hd`, {}); } catch (err) { HD.delete(key); throw err; }
+      if (r.hd) HD.set(key, r.hd);
+      else if (r.cover) {
+        await preload(`/api/cover/${encodeURIComponent(id)}?v=${encodeURIComponent(r.cover.updated_at)}`);
+        S.cover[id] = r.cover; HD.set(id + '|' + r.cover.updated_at, '');
+        show(coverOf(e, n)); render(true);
+        return;
+      }
+    }
+    const v = HD.get(key);
+    if (v) { const u = hdUrl(v); await preload(u); show(u); }
   } catch {}
 }
 function peek(e, n) {
@@ -1491,6 +1541,7 @@ function peek(e, n) {
   const p = $('#peek');
   p.className = '';
   p.innerHTML = `${coverHtml(e, n)}<div class="cap"><h3>${esc(o.nome || '')}</h3><p>${esc(e.nome)} · ${esc(it ? it.t : 'Volume ' + n)}</p><p>${own ? 'Ce l\'hai' + (isRead(e, n) ? ' · letto' : ' · da leggere') + (cs.length > 1 ? ' · ' + cs.length + ' versioni' : '') : wants(e, n) ? 'Nella wishlist' : 'Non ce l\'hai'}</p></div>`;
+  peekId = e.id + '_' + n;
   p.hidden = false; syncLock();
   sharpen(e, n);
   try { navigator.vibrate?.(12); } catch {}
@@ -1544,7 +1595,7 @@ function syncLock() {
   if (open && lockY === null) { lockY = scrollY; Object.assign(b, { position: 'fixed', top: -lockY + 'px', left: '0', right: '0' }); }
   else if (!open && lockY !== null) { const y = lockY; lockY = null; Object.assign(b, { position: '', top: '', left: '', right: '' }); scrollTo(0, y); }
 }
-function openSheet(t, html) { const was = $('#sheet').hidden; $('#shT').textContent = t; $('#shB').innerHTML = html; $('#sheet').hidden = false; syncLock(); if (was) $('#sheet .shc').scrollTop = 0; }
+function openSheet(t, html) { const was = $('#sheet').hidden; $('#shT').textContent = t; paint($('#shB'), html); $('#sheet').hidden = false; syncLock(); if (was) $('#sheet .shc').scrollTop = 0; }
 function closeSheet() {
   if (camStop) { try { camStop(); } catch {} camStop = null; }
   $("#sheet").hidden = true; UI.sh = null; UI.del = false; UI.delN = null; syncLock();

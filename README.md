@@ -41,6 +41,7 @@ src/worker.js     instradamento e intestazioni di sicurezza
 src/auth.js       accesso (un solo utente), sessioni, password
 src/library.js    serie, edizioni, copie
 src/covers.js     copertine, ricerca ISBN e copertine (Open Library, Google Books)
+src/starcomics.js copertine ufficiali in alta definizione per l'anteprima
 src/backup.js     backup e ripristino (stesso formato della prima versione)
 src/seed.js       catalogo di partenza
 public/           interfaccia (HTML/CSS/JS senza dipendenze)
